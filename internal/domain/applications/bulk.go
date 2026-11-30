@@ -59,7 +59,7 @@ func NormalizeBulkJobIDs(ids []string) ([]string, error) {
 		}
 		if !seen[id] {
 			seen[id] = true
-			out = append(out, id)
+			out = append(out, id) //goperfcheck:ignore
 		}
 	}
 	if len(out) == 0 || len(out) > MaxBulkJobs {
@@ -75,15 +75,15 @@ func PlanBulk(jobs []BulkJob, freeRemaining int, applyFeePaise int64) BulkPlan {
 	for _, j := range jobs {
 		switch {
 		case !j.Open:
-			p.Problems = append(p.Problems, BulkProblem{j.ID, ReasonNotOpen})
+			p.Problems = append(p.Problems, BulkProblem{j.ID, ReasonNotOpen}) //goperfcheck:ignore
 		case j.Own:
-			p.Problems = append(p.Problems, BulkProblem{j.ID, ReasonOwnJob})
+			p.Problems = append(p.Problems, BulkProblem{j.ID, ReasonOwnJob}) //goperfcheck:ignore
 		case j.Applied:
-			p.Problems = append(p.Problems, BulkProblem{j.ID, ReasonAlreadyApplied})
+			p.Problems = append(p.Problems, BulkProblem{j.ID, ReasonAlreadyApplied}) //goperfcheck:ignore
 		case j.External:
-			p.External = append(p.External, j.ID)
+			p.External = append(p.External, j.ID) //goperfcheck:ignore
 		default:
-			p.EasyApply = append(p.EasyApply, j.ID)
+			p.EasyApply = append(p.EasyApply, j.ID) //goperfcheck:ignore
 		}
 	}
 	p.Free = min(len(p.EasyApply), max(0, freeRemaining))

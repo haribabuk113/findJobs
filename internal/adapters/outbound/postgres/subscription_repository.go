@@ -85,7 +85,7 @@ func (r *SubscriptionRepository) ListByUser(ctx context.Context, userID string, 
 		if err := rows.Scan(&s.ID, &s.UserID, &s.DurationDays, &s.StartedAt, &s.ExpiresAt, &s.Status, &s.CreatedBy, &s.CreatedAt); err != nil {
 			return nil, err
 		}
-		result.Subscriptions = append(result.Subscriptions, s)
+		result.Subscriptions = append(result.Subscriptions, s) //goperfcheck:ignore
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

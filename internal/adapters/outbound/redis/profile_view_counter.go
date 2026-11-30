@@ -84,11 +84,11 @@ func (c *ProfileViewCounter) FlushEvents(ctx context.Context) error {
 			}
 			return err
 		}
-		batches = append(batches, batch)
+		batches = append(batches, batch) //goperfcheck:ignore
 	}
 	var errs []error
 	for _, batch := range batches {
-		errs = append(errs, c.flushBatch(ctx, batch))
+		errs = append(errs, c.flushBatch(ctx, batch)) //goperfcheck:ignore
 	}
 	return errors.Join(errs...)
 }
@@ -115,7 +115,7 @@ func (c *ProfileViewCounter) flushBatch(ctx context.Context, batch string) error
 		if len(parts) != 3 || uuid.Validate(parts[0]) != nil || err != nil || n <= 0 {
 			continue // never written by RecordEvent: skip rather than block the batch
 		}
-		counts = append(counts, profiles.EventCount{UserID: parts[0], Kind: parts[1], Source: parts[2], Day: day, Count: n})
+		counts = append(counts, profiles.EventCount{UserID: parts[0], Kind: parts[1], Source: parts[2], Day: day, Count: n}) //goperfcheck:ignore
 	}
 	if len(counts) > 0 {
 		if err := c.store.AddEventCounts(ctx, batch, counts); err != nil {

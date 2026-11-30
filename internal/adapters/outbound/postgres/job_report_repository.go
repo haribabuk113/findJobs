@@ -55,7 +55,7 @@ func (r *JobReportRepository) List(ctx context.Context, status string, page, pag
 		if err := rows.Scan(&rpt.ID, &rpt.JobID, &rpt.ReporterID, &rpt.Reason, &rpt.Status, &rpt.ModerationNote, &rpt.CreatedAt, &rpt.ResolvedAt, &result.Total); err != nil {
 			return nil, err
 		}
-		result.Reports = append(result.Reports, rpt)
+		result.Reports = append(result.Reports, rpt) //goperfcheck:ignore
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

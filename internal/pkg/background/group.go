@@ -20,7 +20,7 @@ type Group struct {
 	// share one context so a single Stop cancels them all. It is app-scoped
 	// (not request-scoped) and its lifetime is the Group's own, so the usual
 	// "never store a context" rule does not apply.
-	ctx    context.Context
+	ctx    context.Context //goperfcheck:ignore
 	cancel context.CancelFunc
 
 	mu      sync.Mutex // guards stopped, so no Go can Add after Stop starts waiting

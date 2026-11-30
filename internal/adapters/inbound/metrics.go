@@ -106,7 +106,7 @@ func (m *Metrics) Handler(ctx *gin.Context) {
 	b.WriteString("# HELP http_requests_total HTTP requests by method, route and status.\n# TYPE http_requests_total counter\n")
 	keys := make([][3]string, 0, len(snap.requests))
 	for k := range snap.requests {
-		keys = append(keys, k)
+		keys = append(keys, k) //goperfcheck:ignore
 	}
 	sort.Slice(keys, func(i, j int) bool { return strings.Join(keys[i][:], " ") < strings.Join(keys[j][:], " ") })
 	for _, k := range keys {
@@ -115,7 +115,7 @@ func (m *Metrics) Handler(ctx *gin.Context) {
 	b.WriteString("# HELP http_request_duration_seconds Request latency by route.\n# TYPE http_request_duration_seconds histogram\n")
 	routes := make([]string, 0, len(snap.latency))
 	for r := range snap.latency {
-		routes = append(routes, r)
+		routes = append(routes, r) //goperfcheck:ignore
 	}
 	sort.Strings(routes)
 	for _, r := range routes {

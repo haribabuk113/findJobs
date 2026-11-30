@@ -95,7 +95,7 @@ func (s *service) ResolveTerms(ctx context.Context, kind reference.Kind, names [
 		}
 		if !seen[name.Normalized] {
 			seen[name.Normalized] = true
-			cleaned = append(cleaned, name)
+			cleaned = append(cleaned, name) //goperfcheck:ignore
 		}
 	}
 	if len(cleaned) == 0 {

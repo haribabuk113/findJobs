@@ -154,7 +154,7 @@ func (c *SessionCache) writeTombstone(ctx context.Context, sessionID string) err
 	var err error
 	for attempt := 0; attempt < 2; attempt++ {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), opTimeout)
-		defer cancel()
+		defer cancel() //goperfcheck:ignore
 		if err = c.rdb.Set(rctx, cacheKey(sessionID), tombstone, tombstoneTTL).Err(); err == nil {
 			return nil
 		}

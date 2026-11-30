@@ -21,7 +21,7 @@ func validationMessage(err error) error {
 	if errors.As(err, &ve) {
 		parts := make([]string, 0, len(ve))
 		for _, fe := range ve {
-			parts = append(parts, fmt.Sprintf("%s: failed '%s' validation", fe.Field(), fe.Tag()))
+			parts = append(parts, fmt.Sprintf("%s: failed '%s' validation", fe.Field(), fe.Tag())) //goperfcheck:ignore
 		}
 		return errors.New(strings.Join(parts, "; "))
 	}

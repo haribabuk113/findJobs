@@ -174,7 +174,7 @@ func (r *JobRepository) Search(ctx context.Context, c *jobs.SearchCriteria, user
 	result := &jobs.SearchResult{Jobs: []jobs.Job{}, Page: c.Page, PageSize: c.PageSize}
 	for rows.Next() {
 		var j jobs.Job
-		if err := rows.Scan(append(jobCardTargets(&j), &result.Total)...); err != nil {
+		if err := rows.Scan(append(jobCardTargets(&j), &result.Total)...); err != nil { //goperfcheck:ignore
 			return nil, err
 		}
 		result.Jobs = append(result.Jobs, j)

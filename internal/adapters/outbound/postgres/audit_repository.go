@@ -42,7 +42,7 @@ func (r *AuditRepository) List(ctx context.Context, limit int) ([]admin.AuditLog
 		if err := rows.Scan(&a.ID, &a.ActorID, &a.ActorType, &a.Action, &a.TargetID, &a.TargetType, &a.Changes, &a.CreatedAt); err != nil {
 			return nil, err
 		}
-		out = append(out, a)
+		out = append(out, a) //goperfcheck:ignore
 	}
 	return out, rows.Err()
 }

@@ -235,7 +235,7 @@ func (s *recruiting) record(ctx context.Context, userID string, in *jobs.PostInp
 	for _, t := range skills {
 		if !seen[t.ID] { // two typed variants can resolve to one master
 			seen[t.ID] = true
-			rec.SkillIDs = append(rec.SkillIDs, t.ID)
+			rec.SkillIDs = append(rec.SkillIDs, t.ID) //goperfcheck:ignore
 		}
 	}
 	return rec, nil

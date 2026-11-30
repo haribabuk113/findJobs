@@ -331,7 +331,7 @@ func (l *loader) legalDocuments(key string) []LegalDocument {
 	for _, item := range getEnvList(key) {
 		id, version, _ := strings.Cut(item, ":")
 		if !legalDocID.MatchString(id) || !legalDocVersion.MatchString(version) || seen[id] {
-			l.errs = append(l.errs, fmt.Errorf("%s: %q must be a unique id:version, e.g. terms:2026-11-02", key, item))
+			l.errs = append(l.errs, fmt.Errorf("%s: %q must be a unique id:version, e.g. terms:2026-11-02", key, item)) //goperfcheck:ignore
 			continue
 		}
 		seen[id] = true

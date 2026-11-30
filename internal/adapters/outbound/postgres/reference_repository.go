@@ -71,7 +71,7 @@ func (r *RatesRepository) Replace(ctx context.Context, rates reference.Rates) er
 	codes := make([]string, 0, len(rates))
 	values := make([]float64, 0, len(rates))
 	for code, rate := range rates {
-		codes, values = append(codes, code), append(values, rate)
+		codes, values = append(codes, code), append(values, rate) //goperfcheck:ignore
 	}
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {

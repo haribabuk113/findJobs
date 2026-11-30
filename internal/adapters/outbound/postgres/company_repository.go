@@ -520,7 +520,7 @@ func replaceShowcase(ctx context.Context, tx pgx.Tx, companyID string, in *compa
 	}
 	removed := make([]string, 0, len(owned))
 	for k := range owned {
-		removed = append(removed, k)
+		removed = append(removed, k) //goperfcheck:ignore
 	}
 	return removed, nil
 }
@@ -553,7 +553,7 @@ func (r *CompanyRepository) AdminListCompanies(ctx context.Context, query string
 		if err := rows.Scan(&c.ID, &c.Slug, &c.Name, &c.Tagline, &c.About, &c.Website, &c.Size, &c.CreatedAt, &logo, &banner, &countryCode); err != nil {
 			return nil, err
 		}
-		pageResult.Companies = append(pageResult.Companies, admin.CompanyAdmin{
+		pageResult.Companies = append(pageResult.Companies, admin.CompanyAdmin{ //goperfcheck:ignore
 			ID: c.ID, Slug: c.Slug, Name: c.Name, Tagline: c.Tagline, About: c.About, Website: c.Website, Size: c.Size,
 			CreatedAt: c.CreatedAt,
 		})

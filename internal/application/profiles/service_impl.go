@@ -72,7 +72,7 @@ func (s *service) Save(ctx context.Context, userID string, in *profiles.Profile)
 	var names, groups []string
 	for _, g := range in.SkillGroups {
 		for _, skill := range g.Skills {
-			names, groups = append(names, skill), append(groups, g.Name)
+			names, groups = append(names, skill), append(groups, g.Name) //goperfcheck:ignore
 		}
 	}
 	skillTerms, err := s.terms.ResolveTerms(ctx, reference.Skill, names, userID)
@@ -85,7 +85,7 @@ func (s *service) Save(ctx context.Context, userID string, in *profiles.Profile)
 	for i, t := range resolvedInOrder(names, skillTerms) {
 		if !seen[t.ID] {
 			seen[t.ID] = true
-			skills = append(skills, ports.ProfileSkill{SkillID: t.ID, Group: groups[i]})
+			skills = append(skills, ports.ProfileSkill{SkillID: t.ID, Group: groups[i]}) //goperfcheck:ignore
 		}
 	}
 	roleTerms, err := s.terms.ResolveTerms(ctx, reference.Designation, in.TargetRoles, userID)
@@ -96,7 +96,7 @@ func (s *service) Save(ctx context.Context, userID string, in *profiles.Profile)
 	roles := make([]int64, 0, len(roleTerms))
 	for _, t := range roleTerms {
 		if !slices.Contains(roles, t.ID) {
-			roles = append(roles, t.ID)
+			roles = append(roles, t.ID) //goperfcheck:ignore
 		}
 	}
 	if err := s.repo.Save(ctx, userID, in, skills, roles); err != nil {

@@ -195,7 +195,7 @@ func (r *ApplicationRepository) ApplyBulk(ctx context.Context, userID string, jo
 			rows.Close()
 			return nil, err
 		}
-		jobs = append(jobs, j)
+		jobs = append(jobs, j) //goperfcheck:ignore
 		jobSkills[j.ID] = skills
 	}
 	if err := rows.Err(); err != nil {

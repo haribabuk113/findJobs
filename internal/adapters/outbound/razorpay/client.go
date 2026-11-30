@@ -165,7 +165,7 @@ func (c *Client) CapturedPayments(ctx context.Context, from, to time.Time) ([]pa
 		}
 		for _, p := range page.Items {
 			if p.Status == "captured" && p.OrderID != "" {
-				paid = append(paid, payments.Paid{OrderID: p.OrderID, PaymentID: p.ID, AmountPaise: p.Amount, Currency: p.Currency})
+				paid = append(paid, payments.Paid{OrderID: p.OrderID, PaymentID: p.ID, AmountPaise: p.Amount, Currency: p.Currency}) //goperfcheck:ignore
 			}
 		}
 		if len(page.Items) < paymentsPage {

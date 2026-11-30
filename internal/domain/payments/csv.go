@@ -1,6 +1,7 @@
 package payments
 
 import (
+	"bufio"
 	"encoding/csv"
 	"fmt"
 	"io"
@@ -11,7 +12,8 @@ import (
 // WriteCSV writes ledger entries as CSV, one row per entry in the given order.
 // Amounts are INR with two decimals; times are ISO 8601 with their zone.
 func WriteCSV(w io.Writer, entries []Entry) error {
-	cw := csv.NewWriter(w)
+	bw := bufio.NewWriter(w)
+	cw := csv.NewWriter(bw)
 	cw.Write([]string{"date_time", "action", "performed_by", "amount_inr", "balance_after_inr", "reference"})
 	for _, e := range entries {
 		ref := ""

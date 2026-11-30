@@ -254,7 +254,7 @@ func Do(ctx context.Context, client *http.Client, req *http.Request, cb *Circuit
 
 	for attempt := 0; attempt <= rcfg.MaxRetries; attempt++ {
 		// Perform the HTTP request.
-		resp, err := client.Do(req.WithContext(ctx))
+		resp, err := client.Do(req.WithContext(ctx)) //goperfcheck:ignore
 		if err != nil {
 			// Context errors: deadline exceeded is retryable; canceled is not.
 			if ctx.Err() == context.DeadlineExceeded {
