@@ -26,13 +26,13 @@ func NewWalletRepository(pool *pgxpool.Pool) ports.WalletRepository {
 
 // walletKey is the wallets column and value that identify owner's wallet,
 // after checking that a company owner is a current admin of a live company.
-func (r *WalletRepository) walletKey(ctx context.Context, owner payments.Owner) (column, value string, err error) {
+func walletKey(ctx context.Context, db queryRower, owner payments.Owner) (column, value string, err error) {
 	if owner.CompanySlug == "" {
 		return "user_id", owner.UserID, nil
 	}
 	var companyID string
 	var isAdmin bool
-	err = r.pool.QueryRow(ctx, `
+	err = db.QueryRow(ctx, `
 		SELECT c.id, EXISTS (SELECT 1 FROM company_members m WHERE m.company_id = c.id AND m.user_id = $2
 			AND m.role = 'admin' AND m.status = 'current')
 		FROM companies c WHERE c.slug = $1 AND c.deleted_at IS NULL`, owner.CompanySlug, owner.UserID).Scan(&companyID, &isAdmin)
@@ -49,24 +49,31 @@ func (r *WalletRepository) walletKey(ctx context.Context, owner payments.Owner) 
 }
 
 func (r *WalletRepository) Wallet(ctx context.Context, owner payments.Owner, page, pageSize int) (*payments.Wallet, error) {
-	column, value, err := r.walletKey(ctx, owner)
+	// Read the balance, total and entries from one snapshot. A concurrent
+	// top-up or debit can commit between the statements in this request.
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	column, value, err := walletKey(ctx, tx, owner)
 	if err != nil {
 		return nil, err
 	}
 	w := &payments.Wallet{Entries: []payments.Entry{}, Page: page, PageSize: pageSize}
 	var walletID string
 	// column is one of two fixed names from walletKey, never user input.
-	err = r.pool.QueryRow(ctx, `SELECT id, balance_paise FROM wallets WHERE `+column+` = $1`, value).Scan(&walletID, &w.BalancePaise)
+	err = tx.QueryRow(ctx, `
+		SELECT w.id, w.balance_paise, (SELECT COUNT(*) FROM wallet_ledger l WHERE l.wallet_id = w.id)
+		FROM wallets w WHERE w.`+column+` = $1`, value).Scan(&walletID, &w.BalancePaise, &w.Total)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return w, nil
+		return w, tx.Commit(ctx)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM wallet_ledger WHERE wallet_id = $1`, walletID).Scan(&w.Total); err != nil {
-		return nil, err
-	}
-	rows, err := r.pool.Query(ctx, `
+	rows, err := tx.Query(ctx, `
 		SELECT l.id, l.kind, l.amount_paise, l.balance_after_paise, COALESCE(u.name, ''), l.ref_type, l.ref_id, l.created_at
 		FROM wallet_ledger l LEFT JOIN users u ON u.id = l.actor_user_id
 		WHERE l.wallet_id = $1 ORDER BY l.id DESC LIMIT NULLIF($2, 0) OFFSET $3`, walletID, pageSize, (page-1)*pageSize)
@@ -78,11 +85,14 @@ func (r *WalletRepository) Wallet(ctx context.Context, owner payments.Owner, pag
 		err := row.Scan(&e.ID, &e.Kind, &e.AmountPaise, &e.BalanceAfterPaise, &e.ActorName, &e.RefType, &e.RefID, &e.CreatedAt)
 		return e, err
 	})
-	return w, err
+	if err != nil {
+		return nil, err
+	}
+	return w, tx.Commit(ctx)
 }
 
 func (r *WalletRepository) OpenWallet(ctx context.Context, owner payments.Owner) (string, error) {
-	column, value, err := r.walletKey(ctx, owner)
+	column, value, err := walletKey(ctx, r.pool, owner)
 	if err != nil {
 		return "", err
 	}
@@ -126,11 +136,11 @@ func (r *WalletRepository) CompletePayment(ctx context.Context, paid payments.Pa
 	if err != nil {
 		return false, err
 	}
-	if status == "paid" {
-		return false, nil
-	}
 	if paid.AmountPaise != amount || paid.Currency != "INR" {
 		return false, payments.ErrAmountMismatch
+	}
+	if status == "paid" {
+		return false, nil
 	}
 	if _, err := tx.Exec(ctx, `UPDATE payments SET status = 'paid', gateway_payment_id = $2, paid_at = NOW() WHERE id = $1`,
 		id, paid.PaymentID); err != nil {
@@ -234,8 +244,8 @@ const (
 )
 
 // chargeCompanyPost pays a job post from the company wallet inside the
-// caller's transaction: admins without a cap, HR within their allowance,
-// employees not at all. The member row lock serialises one person's posts.
+// caller's transaction: admins without a cap, HR and employees within their
+// allowance. The member row lock serialises one person's posts.
 func chargeCompanyPost(ctx context.Context, tx pgx.Tx, companyID, userID, jobID string, fee int64) error {
 	var role string
 	err := tx.QueryRow(ctx, `SELECT role FROM company_members WHERE company_id = $1 AND user_id = $2 AND status = 'current'

@@ -24,29 +24,26 @@ func NewPostgresTracer(metrics *Metrics, logger zerolog.Logger) *PostgresTracer 
 // TraceQueryStart is called at the beginning of Query, QueryRow, and Exec calls.
 // The returned context is used for the rest of the call and will be passed to TraceQueryEnd.
 func (t *PostgresTracer) TraceQueryStart(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
-	// Store timer and query SQL in context so TraceQueryEnd can access them.
-	start := time.Now()
-	ctx = context.WithValue(ctx, timerKey{}, start)
-	ctx = context.WithValue(ctx, "query_sql", data.SQL)
-	return ctx
+	return context.WithValue(ctx, pgQueryTraceKey{}, pgQueryTrace{time.Now(), data.SQL})
 }
 
 type timerKey struct{}
+type pgQueryTraceKey struct{}
+
+type pgQueryTrace struct {
+	started time.Time
+	sql     string
+}
 
 // TraceQueryEnd is called after Query, QueryRow, or Exec completes.
 func (t *PostgresTracer) TraceQueryEnd(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryEndData) {
-	timerVal := ctx.Value(timerKey{})
-	var timer Timer
-	if t, ok := timerVal.(Timer); ok {
-		timer = t
+	trace, ok := ctx.Value(pgQueryTraceKey{}).(pgQueryTrace)
+	if !ok {
+		return
 	}
-	sqlStr := ""
-	if qs, ok := ctx.Value("query_sql").(string); ok {
-		sqlStr = qs
-	}
-	duration := timer.Since()
+	duration := time.Since(trace.started)
 
-	queryType := classifyQuery(sqlStr)
+	queryType := classifyQuery(trace.sql)
 	success := data.Err == nil
 
 	t.metrics.RecordPGQuery(queryType, success, duration)
@@ -56,21 +53,14 @@ func (t *PostgresTracer) TraceQueryEnd(ctx context.Context, conn *pgx.Conn, data
 			Err(data.Err).
 			Str("query_type", queryType).
 			Dur("duration", duration).
-			Str("sql", sanitizeSQL(sqlStr)).
+			Str("sql", sanitizeSQL(trace.sql)).
 			Msg("postgres query failed")
 	} else if duration > 500*time.Millisecond {
 		t.logger.Warn().
 			Str("query_type", queryType).
 			Dur("duration", duration).
-			Str("sql", sanitizeSQL(sqlStr)).
+			Str("sql", sanitizeSQL(trace.sql)).
 			Msg("slow postgres query")
-	} else {
-		// TEST LOGGING - log all successful queries (remove after verification)
-		t.logger.Info().
-			Str("query_type", queryType).
-			Dur("duration", duration).
-			Str("sql", sanitizeSQL(sqlStr)).
-			Msg("postgres query succeeded")
 	}
 }
 

@@ -1,6 +1,7 @@
 package inbound
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -14,6 +15,21 @@ import (
 // AdminHandler handles the platform-admin (God Mode) HTTP routes.
 type AdminHandler struct {
 	service admin.AdminService
+}
+
+type resolveReportRequest struct {
+	ModeratorNote string `json:"moderation_note"`
+	Reject        bool   `json:"reject"`
+}
+
+type createSubscriptionRequest struct {
+	UserID       string `json:"user_id"`
+	DurationDays int    `json:"duration_days" minimum:"1" maximum:"365"`
+	Status       string `json:"status" enums:"active,expired"`
+}
+
+type extendSubscriptionRequest struct {
+	DurationDays int `json:"duration_days" minimum:"1" maximum:"365"`
 }
 
 // NewAdminHandler creates a new HTTP handler for admin routes with dependency injection.
@@ -82,8 +98,8 @@ func (h *AdminHandler) Stats(ctx *gin.Context) {
 //	@Tags		admin
 //	@Produce	json
 //	@Security	sessionCookie
-//	@Param		limit	query	int	false	"Max rows (default 50)"
-//	@Success	200	{object}	adapters.Response{data=[]admin.AuditLog}
+//	@Param		limit	query	int	false	"Maximum rows, capped at 100" default(50) maximum(100)
+//	@Success	200	{object}	adapters.Response{data=[]domainadmin.AuditLog}
 //	@Failure	401,403,500	{object}	adapters.Response
 //	@Router		/api/v1/admin/audit [get]
 func (h *AdminHandler) ListAudit(ctx *gin.Context) {
@@ -98,6 +114,18 @@ func (h *AdminHandler) ListAudit(ctx *gin.Context) {
 }
 
 // ListCompanies handles GET /admin/companies?q=&page=&page_size=20
+//
+//	@Summary	List companies for platform administration
+//	@ID	listAdminCompanies
+//	@Tags	admin
+//	@Produce	json
+//	@Security	sessionCookie
+//	@Param	q query string false "Case-insensitive substring of the company name or slug"
+//	@Param	page query int false "Page number" default(1)
+//	@Param	page_size query int false "Page size, from 1 to 100" default(20)
+//	@Success	200 {object} adapters.Response{data=domainadmin.CompanyPage}
+//	@Failure	401,403,500 {object} adapters.Response
+//	@Router	/api/v1/admin/companies [get]
 func (h *AdminHandler) ListCompanies(ctx *gin.Context) {
 	page, pageSize := paging(ctx)
 	input := admin.CompanyListInput{Query: ctx.Query("q"), Page: page, PageSize: pageSize}
@@ -106,6 +134,16 @@ func (h *AdminHandler) ListCompanies(ctx *gin.Context) {
 }
 
 // GetCompany handles GET /admin/companies/:slug
+//
+//	@Summary	Get company details for platform administration
+//	@ID	getAdminCompany
+//	@Tags	admin
+//	@Produce	json
+//	@Security	sessionCookie
+//	@Param	slug path string true "Company slug"
+//	@Success	200 {object} adapters.Response{data=domainadmin.CompanyAdmin}
+//	@Failure	400,401,403,404,500 {object} adapters.Response
+//	@Router	/api/v1/admin/companies/{slug} [get]
 func (h *AdminHandler) GetCompany(ctx *gin.Context) {
 	slug := ctx.Param("slug")
 	if slug == "" {
@@ -117,6 +155,19 @@ func (h *AdminHandler) GetCompany(ctx *gin.Context) {
 }
 
 // PatchCompany handles PATCH /admin/companies/:slug
+//
+//	@Summary	Override company details
+//	@Description	Updates the supplied name, tagline, about text, website or size. Wallet and tier fields are currently ignored.
+//	@ID	patchAdminCompany
+//	@Tags	admin
+//	@Accept	json
+//	@Produce	json
+//	@Security	sessionCookie
+//	@Param	slug path string true "Company slug"
+//	@Param	body body ports.CompanyAdminPatch true "Company details to write"
+//	@Success	200 {object} adapters.Response{data=domainadmin.CompanyAdmin}
+//	@Failure	400,401,403,404,500 {object} adapters.Response
+//	@Router	/api/v1/admin/companies/{slug} [patch]
 func (h *AdminHandler) PatchCompany(ctx *gin.Context) {
 	slug := ctx.Param("slug")
 	if slug == "" {
@@ -125,7 +176,7 @@ func (h *AdminHandler) PatchCompany(ctx *gin.Context) {
 	}
 	var in ports.CompanyAdminPatch
 	if err := ctx.ShouldBindJSON(&in); err != nil {
-		respond(ctx, http.StatusBadRequest, "Invalid request body", nil, err)
+		fail(ctx, http.StatusBadRequest, errors.New("invalid request body"))
 		return
 	}
 	result, err := h.service.PatchCompany(ctx.Request.Context(), slug, ctx.GetString("user_id"), &in)
@@ -133,6 +184,17 @@ func (h *AdminHandler) PatchCompany(ctx *gin.Context) {
 }
 
 // DeleteCompany handles DELETE /admin/companies/:slug
+//
+//	@Summary	Soft-delete a company
+//	@Description	Closes its jobs, cancels unresolved applications and preserves financial references.
+//	@ID	deleteAdminCompany
+//	@Tags	admin
+//	@Produce	json
+//	@Security	sessionCookie
+//	@Param	slug path string true "Company slug"
+//	@Success	200 {object} adapters.Response
+//	@Failure	400,401,403,404,500 {object} adapters.Response
+//	@Router	/api/v1/admin/companies/{slug} [delete]
 func (h *AdminHandler) DeleteCompany(ctx *gin.Context) {
 	slug := ctx.Param("slug")
 	if slug == "" {
@@ -145,6 +207,19 @@ func (h *AdminHandler) DeleteCompany(ctx *gin.Context) {
 }
 
 // SetMemberDecision handles PATCH /admin/companies/:slug/members/:user_id
+//
+//	@Summary	Override a company member's role and status
+//	@ID	setAdminCompanyMemberDecision
+//	@Tags	admin
+//	@Accept	json
+//	@Produce	json
+//	@Security	sessionCookie
+//	@Param	slug path string true "Company slug"
+//	@Param	user_id path string true "Portal user ID"
+//	@Param	body body ports.MemberAdminDecision true "Role and membership status to write"
+//	@Success	200 {object} adapters.Response
+//	@Failure	400,401,403,404,409,500 {object} adapters.Response
+//	@Router	/api/v1/admin/companies/{slug}/members/{user_id} [patch]
 func (h *AdminHandler) SetMemberDecision(ctx *gin.Context) {
 	slug := ctx.Param("slug")
 	if slug == "" {
@@ -153,7 +228,7 @@ func (h *AdminHandler) SetMemberDecision(ctx *gin.Context) {
 	}
 	var in ports.MemberAdminDecision
 	if err := ctx.ShouldBindJSON(&in); err != nil {
-		respond(ctx, http.StatusBadRequest, "Invalid request body", nil, err)
+		fail(ctx, http.StatusBadRequest, errors.New("invalid request body"))
 		return
 	}
 	err := h.service.SetMemberDecision(ctx.Request.Context(), slug, ctx.GetString("user_id"), ctx.Param("user_id"), &in)
@@ -161,6 +236,18 @@ func (h *AdminHandler) SetMemberDecision(ctx *gin.Context) {
 }
 
 // ListReports handles GET /admin/reports?status=&page=&page_size=20
+//
+//	@Summary	List reported jobs
+//	@ID	listAdminJobReports
+//	@Tags	admin
+//	@Produce	json
+//	@Security	sessionCookie
+//	@Param	status query string false "Report status" Enums(new,acknowledged,resolved)
+//	@Param	page query int false "Page number" default(1)
+//	@Param	page_size query int false "Page size, from 1 to 100" default(20)
+//	@Success	200 {object} adapters.Response{data=domainadmin.JobReportPage}
+//	@Failure	400,401,403,500 {object} adapters.Response
+//	@Router	/api/v1/admin/reports [get]
 func (h *AdminHandler) ListReports(ctx *gin.Context) {
 	status := ctx.Query("status")
 	page, pageSize := paging(ctx)
@@ -169,18 +256,28 @@ func (h *AdminHandler) ListReports(ctx *gin.Context) {
 }
 
 // ResolveReport handles PATCH /admin/reports/:id
+//
+//	@Summary	Resolve a job report
+//	@Description	Setting reject hides the reported job from public listings.
+//	@ID	resolveAdminJobReport
+//	@Tags	admin
+//	@Accept	json
+//	@Produce	json
+//	@Security	sessionCookie
+//	@Param	id path string true "Report ID"
+//	@Param	body body resolveReportRequest true "Moderation note and listing decision"
+//	@Success	200 {object} adapters.Response{data=domainadmin.JobReport}
+//	@Failure	400,401,403,404,500 {object} adapters.Response
+//	@Router	/api/v1/admin/reports/{id} [patch]
 func (h *AdminHandler) ResolveReport(ctx *gin.Context) {
 	id := ctx.Param("id")
 	if id == "" {
 		respond(ctx, http.StatusBadRequest, "report id is required", nil, nil)
 		return
 	}
-	var in struct {
-		ModeratorNote string `json:"moderation_note"`
-		Reject        bool   `json:"reject"`
-	}
+	var in resolveReportRequest
 	if err := ctx.ShouldBindJSON(&in); err != nil {
-		respond(ctx, http.StatusBadRequest, "Invalid request body", nil, err)
+		fail(ctx, http.StatusBadRequest, errors.New("invalid request body"))
 		return
 	}
 	adminID := ctx.GetString("user_id")
@@ -189,14 +286,21 @@ func (h *AdminHandler) ResolveReport(ctx *gin.Context) {
 }
 
 // CreateSubscription handles POST /admin/subscriptions
+//
+//	@Summary	Create a candidate subscription
+//	@ID	createAdminSubscription
+//	@Tags	admin
+//	@Accept	json
+//	@Produce	json
+//	@Security	sessionCookie
+//	@Param	body body createSubscriptionRequest true "Portal user, duration in days, and status"
+//	@Success	200 {object} adapters.Response{data=domainadmin.Subscription}
+//	@Failure	400,401,403,404,500 {object} adapters.Response
+//	@Router	/api/v1/admin/subscriptions [post]
 func (h *AdminHandler) CreateSubscription(ctx *gin.Context) {
-	var in struct {
-		UserID       string `json:"user_id"`
-		DurationDays int    `json:"duration_days"`
-		Status       string `json:"status"`
-	}
+	var in createSubscriptionRequest
 	if err := ctx.ShouldBindJSON(&in); err != nil {
-		respond(ctx, http.StatusBadRequest, "Invalid request body", nil, err)
+		fail(ctx, http.StatusBadRequest, errors.New("invalid request body"))
 		return
 	}
 	if in.DurationDays < 1 || in.DurationDays > 365 {
@@ -207,6 +311,7 @@ func (h *AdminHandler) CreateSubscription(ctx *gin.Context) {
 		UserID:       in.UserID,
 		DurationDays: in.DurationDays,
 		Status:       in.Status,
+		CreatedBy:    ctx.GetString(userIDKey),
 	}
 	if err := h.service.CreateSubscription(ctx.Request.Context(), s); err != nil {
 		respond(ctx, http.StatusInternalServerError, "Failed to create subscription", nil, err)
@@ -216,6 +321,17 @@ func (h *AdminHandler) CreateSubscription(ctx *gin.Context) {
 }
 
 // ListSubscriptions handles GET /admin/subscriptions?page=&page_size=20
+//
+//	@Summary	List candidate subscriptions
+//	@ID	listAdminSubscriptions
+//	@Tags	admin
+//	@Produce	json
+//	@Security	sessionCookie
+//	@Param	page query int false "Page number" default(1)
+//	@Param	page_size query int false "Page size, from 1 to 100" default(20)
+//	@Success	200 {object} adapters.Response{data=domainadmin.SubscriptionPage}
+//	@Failure	401,403,500 {object} adapters.Response
+//	@Router	/api/v1/admin/subscriptions [get]
 func (h *AdminHandler) ListSubscriptions(ctx *gin.Context) {
 	page, pageSize := paging(ctx)
 	result, err := h.service.ListSubscriptions(ctx.Request.Context(), "", page, pageSize)
@@ -223,24 +339,35 @@ func (h *AdminHandler) ListSubscriptions(ctx *gin.Context) {
 }
 
 // ExtendSubscription handles POST /admin/subscriptions/:id/extend
+//
+//	@Summary	Extend a candidate subscription
+//	@Description	Adds days to the existing expiry of an active, unexpired subscription.
+//	@ID	extendAdminSubscription
+//	@Tags	admin
+//	@Accept	json
+//	@Produce	json
+//	@Security	sessionCookie
+//	@Param	id path string true "Subscription ID"
+//	@Param	body body extendSubscriptionRequest true "Additional duration in days"
+//	@Success	200 {object} adapters.Response
+//	@Failure	400,401,403,404,409,500 {object} adapters.Response
+//	@Router	/api/v1/admin/subscriptions/{id}/extend [post]
 func (h *AdminHandler) ExtendSubscription(ctx *gin.Context) {
 	id := ctx.Param("id")
 	if id == "" {
 		respond(ctx, http.StatusBadRequest, "subscription id is required", nil, nil)
 		return
 	}
-	var in struct {
-		DurationDays int `json:"duration_days"`
-	}
+	var in extendSubscriptionRequest
 	if err := ctx.ShouldBindJSON(&in); err != nil {
-		respond(ctx, http.StatusBadRequest, "Invalid request body", nil, err)
+		fail(ctx, http.StatusBadRequest, errors.New("invalid request body"))
 		return
 	}
 	if in.DurationDays < 1 || in.DurationDays > 365 {
 		respond(ctx, http.StatusBadRequest, "duration_days must be between 1 and 365", nil, nil)
 		return
 	}
-	if err := h.service.ExtendSubscription(ctx.Request.Context(), id, in.DurationDays); err != nil {
+	if err := h.service.ExtendSubscription(ctx.Request.Context(), id, ctx.GetString(userIDKey), in.DurationDays); err != nil {
 		respond(ctx, http.StatusInternalServerError, "Failed to extend subscription", nil, err)
 		return
 	}

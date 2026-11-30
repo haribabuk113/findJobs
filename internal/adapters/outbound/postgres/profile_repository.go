@@ -106,7 +106,7 @@ func (r *ProfileRepository) load(ctx context.Context, where string, arg string) 
 		}
 		last := &p.SkillGroups[len(p.SkillGroups)-1]
 		last.Skills = append(last.Skills, skill) //goperfcheck:ignore
-		p.Skills = append(p.Skills, skill) //goperfcheck:ignore
+		p.Skills = append(p.Skills, skill)       //goperfcheck:ignore
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -175,6 +175,17 @@ func (r *ProfileRepository) Save(ctx context.Context, userID string, p *profiles
 		return err
 	}
 	defer tx.Rollback(ctx)
+
+	// Order profile writes with account deletion, which locks the user
+	// before removing the profile. A stale session cannot recreate it.
+	var active int
+	err = tx.QueryRow(ctx, `SELECT 1 FROM users WHERE id = $1 AND status <> 'deleted' FOR KEY SHARE`, userID).Scan(&active)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return profiles.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
 
 	var rate float64
 	err = tx.QueryRow(ctx, `SELECT rate_to_inr::float8 FROM exchange_rates WHERE currency = $1`, p.SalaryCurrency).Scan(&rate)
@@ -382,7 +393,8 @@ func dateOrNil(s string) *time.Time {
 func (r *ProfileRepository) SetPhoto(ctx context.Context, userID, key string) (string, error) {
 	var old *string
 	err := r.pool.QueryRow(ctx, `
-		UPDATE profiles p SET photo_key = NULLIF($2, ''), updated_at = NOW() FROM profiles prev
+		WITH prev AS (SELECT user_id, photo_key FROM profiles WHERE user_id = $1 FOR UPDATE)
+		UPDATE profiles p SET photo_key = NULLIF($2, ''), updated_at = NOW() FROM prev
 		WHERE p.user_id = $1 AND prev.user_id = p.user_id RETURNING prev.photo_key`, userID, key).Scan(&old)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", profiles.ErrNotFound
@@ -396,8 +408,9 @@ func (r *ProfileRepository) SetPhoto(ctx context.Context, userID, key string) (s
 func (r *ProfileRepository) SetResume(ctx context.Context, userID, key string) (string, error) {
 	var old *string
 	err := r.pool.QueryRow(ctx, `
+		WITH prev AS (SELECT user_id, resume_key FROM profiles WHERE user_id = $1 FOR UPDATE)
 		UPDATE profiles p SET resume_key = NULLIF($2, ''), resume_uploaded_at = CASE WHEN $2 = '' THEN NULL ELSE NOW() END,
-			updated_at = NOW() FROM profiles prev
+			updated_at = NOW() FROM prev
 		WHERE p.user_id = $1 AND prev.user_id = p.user_id RETURNING prev.resume_key`, userID, key).Scan(&old)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", profiles.ErrNotFound
@@ -484,11 +497,10 @@ func (r *ProfileRepository) AddSkill(ctx context.Context, userID string, skillID
 	}
 	defer tx.Rollback(ctx)
 
-	// Lock the profile so concurrent adds can't pass the limit together.
-	var count int
-	err = tx.QueryRow(ctx, `
-		SELECT (SELECT COUNT(*) FROM profile_skills WHERE user_id = p.user_id)
-		FROM profiles p WHERE p.user_id = $1 FOR UPDATE`, userID).Scan(&count)
+	// Acquire the lock before the statement that reads the skill rows. A
+	// SELECT that waits for the lock keeps its original statement snapshot.
+	var exists bool
+	err = tx.QueryRow(ctx, `SELECT TRUE FROM profiles WHERE user_id = $1 FOR UPDATE`, userID).Scan(&exists)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return profiles.ErrNoProfile
 	}
@@ -503,9 +515,10 @@ func (r *ProfileRepository) AddSkill(ctx context.Context, userID string, skillID
 	if err != nil {
 		return err
 	}
-	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM profile_skills WHERE user_id = $1 AND skill_id = $2)`,
-		userID, master).Scan(&exists); err != nil {
+	var count int
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(*), COALESCE(BOOL_OR(skill_id = $2), FALSE)
+		FROM profile_skills WHERE user_id = $1`, userID, master).Scan(&count, &exists); err != nil {
 		return err
 	}
 	if exists {

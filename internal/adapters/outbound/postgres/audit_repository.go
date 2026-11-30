@@ -3,6 +3,8 @@ package postgres
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"findJobs/internal/domain/admin"
@@ -20,29 +22,33 @@ func NewAuditRepository(pool *pgxpool.Pool) ports.AuditRepository {
 }
 
 func (r *AuditRepository) Append(ctx context.Context, a *admin.AuditLog) error {
-	_, err := r.pool.Exec(ctx, `
+	return insertAudit(ctx, r.pool, a)
+}
+
+// lockAuditActor matches account deletion's user-before-resource lock order.
+// The audit insert still enforces the actor foreign key at the end of the transaction.
+func lockAuditActor(ctx context.Context, tx pgx.Tx, actorID string) error {
+	_, err := tx.Exec(ctx, `SELECT id FROM users WHERE id = NULLIF($1, '')::uuid FOR KEY SHARE`, actorID)
+	return err
+}
+
+func insertAudit(ctx context.Context, db interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}, a *admin.AuditLog) error {
+	_, err := db.Exec(ctx, `
 		INSERT INTO audit_log (actor_id, actor_type, action, target_id, target_type, changes_json)
-		VALUES ($1, $2, $3, $4, $5, $6)`,
+		VALUES (NULLIF($1, '')::uuid, $2, $3, $4, $5, $6)`,
 		a.ActorID, a.ActorType, a.Action, a.TargetID, a.TargetType, a.Changes)
 	return err
 }
 
 func (r *AuditRepository) List(ctx context.Context, limit int) ([]admin.AuditLog, error) {
+	limit = min(max(limit, 0), 100)
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, actor_id, actor_type, action, target_id, target_type, changes_json, created_at
-		FROM audit_log ORDER BY created_at DESC LIMIT $1`, limit)
+		SELECT id, COALESCE(actor_id::text, ''), actor_type, action, target_id, target_type, changes_json, created_at
+		FROM audit_log ORDER BY created_at DESC, id DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	out := make([]admin.AuditLog, 0, limit)
-	for rows.Next() {
-		var a admin.AuditLog
-		if err := rows.Scan(&a.ID, &a.ActorID, &a.ActorType, &a.Action, &a.TargetID, &a.TargetType, &a.Changes, &a.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, a) //goperfcheck:ignore
-	}
-	return out, rows.Err()
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[admin.AuditLog])
 }

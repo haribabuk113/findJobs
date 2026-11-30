@@ -1,8 +1,15 @@
 package scheduler
 
 import (
+	"context"
+	"os"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"findJobs/internal/pkg/background"
 )
 
 func TestNextRun(t *testing.T) {
@@ -27,5 +34,51 @@ func TestNextRun(t *testing.T) {
 	utc := time.Date(2026, 10, 28, 18, 0, 0, 0, time.UTC)
 	if got := nextRun(utc, 0, 20); !got.Equal(time.Date(2026, 10, 28, 18, 50, 0, 0, time.UTC)) {
 		t.Errorf("from UTC: %s", got.UTC())
+	}
+}
+
+func TestScheduledLockDoesNotConsumeWorkloadConnection(t *testing.T) {
+	dsn := os.Getenv("POSTGRES_TEST_DSN")
+	if dsn == "" {
+		t.Skip("requires POSTGRES_TEST_DSN")
+	}
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.MaxConns, cfg.MinConns = 1, 0
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := pool.Ping(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	first := New(background.New(), pool)
+	second := New(background.New(), pool)
+	name := "test-" + uuid.NewString()
+	runs := 0
+	work := func(ctx context.Context) error {
+		runs++
+		return pool.Ping(ctx)
+	}
+	first.runLocked(ctx, name, func(ctx context.Context) error {
+		second.runLocked(ctx, name, work)
+		err := work(ctx)
+		if err != nil {
+			t.Error(err)
+		}
+		return err
+	})
+	if runs != 1 {
+		t.Fatalf("overlapping schedulers ran the job %d times, want 1", runs)
+	}
+	second.runLocked(ctx, name, work)
+	if runs != 2 {
+		t.Fatalf("after releasing the advisory lock, ran %d times, want 2", runs)
 	}
 }

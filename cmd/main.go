@@ -20,7 +20,7 @@ import (
 	"findJobs/migrations"
 )
 
-//go:generate go run github.com/swaggo/swag/cmd/swag@v1.16.4 init -q -g main.go -d .,../internal/adapters/inbound,../internal/adapters,../internal/domain/applications,../internal/domain/auth,../internal/domain/companies,../internal/domain/jobs,../internal/domain/profiles,../internal/domain/payments,../internal/domain/reference,../internal/domain/settings,../internal/domain/stats,../internal/domain/account --parseInternal --outputTypes json,yaml -o ../docs/swagger
+//go:generate go run github.com/swaggo/swag/cmd/swag@v1.16.4 init -q -g main.go -d .,../internal/adapters,../internal/domain/account,../internal/domain/admin,../internal/domain/applications,../internal/domain/auth,../internal/domain/companies,../internal/domain/jobs,../internal/domain/payments,../internal/domain/profiles,../internal/domain/reference,../internal/domain/settings,../internal/domain/stats,../internal/ports,../internal/telemetry --parseInternal --outputTypes json,yaml -o ../docs/swagger
 
 // main wires and starts the API. The lines below are the swag API header.
 //
@@ -28,8 +28,9 @@ import (
 //	@version					1.1.0
 //	@BasePath					/
 //	@securityDefinitions.apikey	sessionCookie
-//	@in							cookie
-//	@name						jp_session
+//	@in							header
+//	@name						Cookie
+//	@description				Send the portal session cookie as jp_session=<session ID>. In a browser, use the cookie set by login.
 func main() {
 	log := logger.Get()
 
@@ -126,5 +127,3 @@ func main() {
 
 	log.Info().Msg("Server stopped gracefully")
 }
-
-

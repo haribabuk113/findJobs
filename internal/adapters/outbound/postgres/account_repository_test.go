@@ -10,6 +10,7 @@ import (
 
 	"findJobs/internal/domain/account"
 	"findJobs/internal/domain/auth"
+	"findJobs/internal/domain/profiles"
 )
 
 func TestAccountConsentsAndDeletion(t *testing.T) {
@@ -129,6 +130,12 @@ func TestAccountConsentsAndDeletion(t *testing.T) {
 	}
 	if _, err := repo.DeleteAccount(ctx, user); err != auth.ErrUserNotFound {
 		t.Fatalf("second delete: %v", err)
+	}
+	if err := NewProfileRepository(pool).Save(ctx, user, p, nil, nil); err != profiles.ErrNotFound {
+		t.Fatalf("profile save after deletion: %v", err)
+	}
+	if err := NewApplicationRepository(pool).SaveJob(ctx, user, companyJob); err != auth.ErrUserNotFound {
+		t.Fatalf("save job after deletion: %v", err)
 	}
 }
 

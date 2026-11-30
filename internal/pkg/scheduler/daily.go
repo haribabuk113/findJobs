@@ -10,18 +10,32 @@ import (
 	"findJobs/internal/pkg/background"
 	"findJobs/internal/pkg/logger"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var ist = time.FixedZone("IST", 5*60*60+30*60)
 
+// Scheduler coordinates jobs in this process and across app replicas.
+type Scheduler struct {
+	bg     *background.Group
+	config *pgx.ConnConfig
+	slot   chan struct{}
+}
+
+// New reserves at most one short-lived connection outside the workload pool
+// for advisory locks. Scheduled queries can use even a one-connection pool.
+func New(bg *background.Group, db *pgxpool.Pool) *Scheduler {
+	return &Scheduler{bg: bg, config: db.Config().ConnConfig, slot: make(chan struct{}, 1)}
+}
+
 // Daily runs job now and then every day at hour:minute IST, inside bg (so
 // shutdown cancels and waits for it). A Postgres advisory lock named after
 // the job means only one instance runs it at a time; the others skip that run.
-func Daily(bg *background.Group, db *pgxpool.Pool, name string, hour, minute int, job func(ctx context.Context) error) {
-	bg.Go(func(ctx context.Context) {
+func (s *Scheduler) Daily(name string, hour, minute int, job func(ctx context.Context) error) {
+	s.bg.Go(func(ctx context.Context) {
 		for {
-			runLocked(ctx, db, name, job)
+			s.runLocked(ctx, name, job)
 			select {
 			case <-ctx.Done():
 				return
@@ -33,10 +47,10 @@ func Daily(bg *background.Group, db *pgxpool.Pool, name string, hour, minute int
 
 // Every runs job now and then every interval, with the same single-instance
 // lock and shutdown handling as Daily.
-func Every(bg *background.Group, db *pgxpool.Pool, name string, interval time.Duration, job func(ctx context.Context) error) {
-	bg.Go(func(ctx context.Context) {
+func (s *Scheduler) Every(name string, interval time.Duration, job func(ctx context.Context) error) {
+	s.bg.Go(func(ctx context.Context) {
 		for {
-			runLocked(ctx, db, name, job)
+			s.runLocked(ctx, name, job)
 			select {
 			case <-ctx.Done():
 				return
@@ -56,17 +70,32 @@ func nextRun(now time.Time, hour, minute int) time.Time {
 	return next
 }
 
-func runLocked(ctx context.Context, db *pgxpool.Pool, name string, job func(ctx context.Context) error) {
+func (s *Scheduler) runLocked(ctx context.Context, name string, job func(ctx context.Context) error) {
+	select {
+	case <-ctx.Done():
+		return
+	case s.slot <- struct{}{}:
+	}
+	defer func() { <-s.slot }()
+
 	l := logger.Get()
-	conn, err := db.Acquire(ctx)
+	connectCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	conn, err := pgx.ConnectConfig(connectCtx, s.config)
+	cancel()
 	if err != nil {
 		if ctx.Err() == nil {
 			l.Error().Err(err).Str("job", name).Msg("scheduled job: no database connection")
 		}
 		return
 	}
-	defer conn.Release()
-	// A session lock on this connection, held while the job uses others.
+	// Closing the dedicated session also releases the lock, even on cancellation.
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		if err := conn.Close(closeCtx); err != nil {
+			l.Warn().Err(err).Str("job", name).Msg("scheduled job: close lock connection")
+		}
+	}()
 	key := "findjobs:job:" + name
 	var locked bool
 	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock(hashtext($1))`, key).Scan(&locked); err != nil || !locked {
@@ -75,9 +104,6 @@ func runLocked(ctx context.Context, db *pgxpool.Pool, name string, job func(ctx 
 		}
 		return
 	}
-	// Unlock even when shutdown cancelled ctx; otherwise the pooled connection keeps the lock.
-	defer conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(hashtext($1))`, key)
-
 	start := time.Now()
 	switch err := job(ctx); {
 	case err != nil && ctx.Err() != nil:

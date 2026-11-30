@@ -45,7 +45,8 @@ func scanTerm(row pgx.Row) (*reference.Term, error) {
 // usage counts the jobs referencing a term (t = the term's table alias).
 func usage(kind reference.Kind) string {
 	if kind == reference.Skill {
-		return `(SELECT COUNT(*) FROM jobs WHERE t.id = ANY(jobs.skill_ids))`
+		// Array overlap can use idx_jobs_skill_ids for each term.
+		return `(SELECT COUNT(*) FROM jobs WHERE jobs.skill_ids && ARRAY[t.id])`
 	}
 	return `(SELECT COUNT(*) FROM jobs WHERE jobs.designation_id = t.id)`
 }
@@ -134,9 +135,9 @@ func (r *TaxonomyRepository) Merge(ctx context.Context, kind reference.Kind, sou
 	}
 	defer tx.Rollback(ctx)
 
-	// Lock every involved row so a concurrent merge or delete can't interleave.
+	// Lock rows in ID order so overlapping merges acquire locks consistently.
 	var locked int
-	err = tx.QueryRow(ctx, `SELECT COUNT(*) FROM (SELECT id FROM `+t+` WHERE id = ANY($1) OR id = $2 FOR UPDATE) l`,
+	err = tx.QueryRow(ctx, `SELECT COUNT(*) FROM (SELECT id FROM `+t+` WHERE id = ANY($1) OR id = $2 ORDER BY id FOR UPDATE) l`,
 		sourceIDs, masterID).Scan(&locked)
 	if err != nil {
 		return err

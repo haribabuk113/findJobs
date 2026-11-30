@@ -70,8 +70,8 @@ func (s *service) CreateSubscription(ctx context.Context, sSub *admin.Subscripti
 }
 
 // ExtendSubscription renews an active subscription by duration days.
-func (s *service) ExtendSubscription(ctx context.Context, id string, durationDays int) error {
-	return s.subRepo.Extend(ctx, id, durationDays)
+func (s *service) ExtendSubscription(ctx context.Context, id, actorID string, durationDays int) error {
+	return s.subRepo.Extend(ctx, id, actorID, durationDays)
 }
 
 // ListSubscriptions returns a user's subscriptions, paged.
@@ -94,13 +94,12 @@ func (s *service) GetCompany(ctx context.Context, slug string) (*admin.CompanyAd
 	return s.companyRepo.AdminGetCompany(ctx, slug)
 }
 
-// PatchCompany overrides company details, branding, wallet and tier for a
-// platform admin (God Mode), bypassing the company-admin checks.
+// PatchCompany updates supplied company details for a platform admin.
 func (s *service) PatchCompany(ctx context.Context, slug, adminID string, in *ports.CompanyAdminPatch) (*admin.CompanyAdmin, error) {
 	return s.companyRepo.AdminPatchCompany(ctx, slug, adminID, in)
 }
 
-// DeleteCompany hard-deletes a company (soft delete is for its own admins).
+// DeleteCompany uses the company soft-delete lifecycle for a platform admin.
 func (s *service) DeleteCompany(ctx context.Context, slug, adminID string) error {
 	return s.companyRepo.AdminDeleteCompany(ctx, slug, adminID)
 }

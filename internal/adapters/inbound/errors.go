@@ -7,6 +7,7 @@ import (
 
 	"findJobs/internal/adapters"
 	domainaccount "findJobs/internal/domain/account"
+	domainadmin "findJobs/internal/domain/admin"
 	domainapplications "findJobs/internal/domain/applications"
 	domainauth "findJobs/internal/domain/auth"
 	domaincompanies "findJobs/internal/domain/companies"
@@ -57,7 +58,7 @@ func failErr(ctx *gin.Context, err error) {
 		failWith(ctx, http.StatusForbidden, gin.H{"required_documents": consent.Documents}, err)
 	case errors.As(err, &soleAdmin):
 		failWith(ctx, http.StatusConflict, gin.H{"companies": soleAdmin.Companies}, err)
-	case errors.As(err, &accountInvalid), domainapplications.IsValidation(err), domainauth.IsValidation(err),
+	case errors.As(err, &accountInvalid), domainadmin.IsValidation(err), domainapplications.IsValidation(err), domainauth.IsValidation(err),
 		domaincompanies.IsValidation(err), domainjobs.IsValidation(err), domainpayments.IsValidation(err),
 		domainprofiles.IsValidation(err), domainreference.IsValidation(err), domainsettings.IsValidation(err):
 		fail(ctx, http.StatusBadRequest, err)
@@ -65,10 +66,10 @@ func failErr(ctx *gin.Context, err error) {
 		fail(ctx, http.StatusUnauthorized, err)
 	case domaincompanies.IsForbidden(err), domainjobs.IsForbidden(err):
 		fail(ctx, http.StatusForbidden, err)
-	case domainapplications.IsNotFound(err), domainauth.IsNotFound(err), domaincompanies.IsNotFound(err),
+	case domainadmin.IsNotFound(err), domainapplications.IsNotFound(err), domainauth.IsNotFound(err), domaincompanies.IsNotFound(err),
 		domainjobs.IsNotFound(err), domainprofiles.IsNotFound(err), domainreference.IsNotFound(err):
 		fail(ctx, http.StatusNotFound, err)
-	case domainapplications.IsConflict(err), domaincompanies.IsConflict(err), domainjobs.IsConflict(err),
+	case domainadmin.IsConflict(err), domainapplications.IsConflict(err), domaincompanies.IsConflict(err), domainjobs.IsConflict(err),
 		domainprofiles.IsConflict(err), domainreference.IsConflict(err):
 		fail(ctx, http.StatusConflict, err)
 	case domainpayments.IsUnavailable(err):

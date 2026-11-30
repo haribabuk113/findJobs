@@ -3,6 +3,8 @@ package postgres
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -216,29 +218,22 @@ func (r *CompanyRepository) SetProductImage(ctx context.Context, slug, userID st
 
 func (r *CompanyRepository) Delete(ctx context.Context, slug, userID string) error {
 	return r.asAdmin(ctx, slug, userID, func(tx pgx.Tx, companyID string) error {
-		// The slug stays reserved, so a deleted brand's link can't be taken over.
-		// Manual: deleting "removes all active job posts, cancels open candidate
-		// applications". Closing (not just hiding) the jobs stops new applications
-		// through direct links. Rejected applications are already decided and stay.
-		batch := &pgx.Batch{}
-		for _, q := range []string{
-			`UPDATE companies SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1`,
-			`UPDATE applications a SET status = 'cancelled', cancelled_at = NOW() FROM jobs j
-				WHERE a.job_id = j.id AND j.company_id = $1 AND a.status = 'open' AND a.stage <> 'rejected'`,
-			`UPDATE jobs SET is_visible = FALSE, status = 'closed' WHERE company_id = $1`,
-			`DELETE FROM company_members WHERE company_id = $1`,
-		} {
-			batch.Queue(q, companyID)
-		}
-		br := tx.SendBatch(ctx, batch)
-		defer br.Close()
-		for range batch.Len() {
-			if _, err := br.Exec(); err != nil {
-				return err
-			}
-		}
-		return nil
+		return deleteCompany(ctx, tx, companyID)
 	})
+}
+
+func deleteCompany(ctx context.Context, tx pgx.Tx, companyID string) error {
+	// Keep the company row and slug for financial records and existing links.
+	batch := &pgx.Batch{}
+	batch.Queue(`UPDATE companies SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1`, companyID)
+	// Match bulk application's job-lock order. Close the jobs before cancelling
+	// applications so waiting writers recheck status after deletion commits.
+	batch.Queue(`SELECT id FROM jobs WHERE company_id = $1 ORDER BY id FOR UPDATE`, companyID)
+	batch.Queue(`UPDATE jobs SET is_visible = FALSE, status = 'closed', updated_at = NOW() WHERE company_id = $1`, companyID)
+	batch.Queue(`UPDATE applications a SET status = 'cancelled', cancelled_at = NOW() FROM jobs j
+		WHERE a.job_id = j.id AND j.company_id = $1 AND a.status = 'open' AND a.stage <> 'rejected'`, companyID)
+	batch.Queue(`DELETE FROM company_members WHERE company_id = $1`, companyID)
+	return tx.SendBatch(ctx, batch).Close()
 }
 
 func (r *CompanyRepository) SetImage(ctx context.Context, slug, userID, kind, key string) (string, error) {
@@ -357,10 +352,11 @@ func (r *CompanyRepository) Leave(ctx context.Context, slug, userID string) erro
 
 func (r *CompanyRepository) RequestMembership(ctx context.Context, companyID, userID, title string, startedOn *time.Time) error {
 	// A rejected or past member re-requesting goes back to pending; a current
-	// member just updates their claimed title and start date.
+	// member just updates their claimed title and start date. Lock the live
+	// company before writing so a pending deletion cannot leave a late member.
 	tag, err := r.pool.Exec(ctx, `
 		INSERT INTO company_members (company_id, user_id, title, started_on)
-		SELECT $1::varchar, $2::uuid, $3::text, $4::date FROM companies WHERE id = $1::varchar AND deleted_at IS NULL
+		SELECT id, $2::uuid, $3::text, $4::date FROM companies WHERE id = $1 AND deleted_at IS NULL FOR KEY SHARE
 		ON CONFLICT (company_id, user_id) DO UPDATE SET title = EXCLUDED.title, started_on = EXCLUDED.started_on,
 			status = CASE WHEN company_members.status = 'current' THEN 'current' ELSE 'pending' END,
 			updated_at = NOW()`, companyID, userID, title, startedOn)
@@ -403,16 +399,16 @@ func (r *CompanyRepository) asAdmin(ctx context.Context, slug, userID string, fn
 		return err
 	}
 	defer tx.Rollback(ctx)
-	var companyID string
-	var isAdmin bool
-	err = tx.QueryRow(ctx, `
-		SELECT c.id, EXISTS (SELECT 1 FROM company_members m WHERE m.company_id = c.id AND m.user_id = $2
-			AND m.role = 'admin' AND m.status = 'current')
-		FROM companies c WHERE c.slug = $1 AND c.deleted_at IS NULL FOR UPDATE OF c`, slug, userID).Scan(&companyID, &isAdmin)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return companies.ErrNotFound
-	}
+	companyID, err := lockCompany(ctx, tx, slug)
 	if err != nil {
+		return err
+	}
+	var isAdmin bool
+	// Use a fresh snapshot after waiting on the company row so a revoked
+	// membership cannot pass an authorization check from before the wait.
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM company_members
+		WHERE company_id = $1 AND user_id = $2 AND role = 'admin' AND status = 'current')`,
+		companyID, userID).Scan(&isAdmin); err != nil {
 		return err
 	}
 	if !isAdmin {
@@ -530,79 +526,122 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
-// AdminListCompanies searches live companies (unpaginated page filters).
-// AdminListCompanies searches live companies (unpaginated page filters).
+// AdminListCompanies searches live companies by name or slug.
 func (r *CompanyRepository) AdminListCompanies(ctx context.Context, query string, page, pageSize int) (*admin.CompanyPage, error) {
-	// Simple implementation: fetch companies where deleted_at IS NULL
-	var totalRows int
-	err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM companies WHERE deleted_at IS NULL`).Scan(&totalRows)
-	if err != nil {
-		return nil, err
-	}
-
-	qquery := `SELECT id, slug, name, tagline, about, website, size, created_at, logo_key, banner_key, hq_country_code FROM companies WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT $1 OFFSET $2`
-	rows, err := r.pool.Query(ctx, qquery, pageSize, (page-1)*pageSize)
+	const from = `FROM companies c WHERE c.deleted_at IS NULL
+		AND ($1 = '' OR c.name ILIKE '%' || $1 || '%' OR c.slug ILIKE '%' || $1 || '%')`
+	filter := escapeLike(query)
+	rows, err := r.pool.Query(ctx, `SELECT `+adminCompanyFields+`, COUNT(*) OVER() `+from+`
+		ORDER BY c.created_at DESC, c.id LIMIT $2 OFFSET $3`, filter, pageSize, (page-1)*pageSize)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	pageResult := &admin.CompanyPage{Companies: make([]admin.CompanyAdmin, 0, pageSize), Page: page, PageSize: pageSize, Total: totalRows}
+	result := &admin.CompanyPage{Companies: []admin.CompanyAdmin{}, Page: page, PageSize: pageSize}
 	for rows.Next() {
 		var c admin.CompanyAdmin
-		var logo, banner, countryCode string
-		if err := rows.Scan(&c.ID, &c.Slug, &c.Name, &c.Tagline, &c.About, &c.Website, &c.Size, &c.CreatedAt, &logo, &banner, &countryCode); err != nil {
+		if err := rows.Scan(&c.ID, &c.Slug, &c.Name, &c.Tagline, &c.About, &c.Website, &c.Size,
+			&c.CreatedAt, &c.WalletBalancePaise, &result.Total); err != nil {
 			return nil, err
 		}
-		pageResult.Companies = append(pageResult.Companies, admin.CompanyAdmin{ //goperfcheck:ignore
-			ID: c.ID, Slug: c.Slug, Name: c.Name, Tagline: c.Tagline, About: c.About, Website: c.Website, Size: c.Size,
-			CreatedAt: c.CreatedAt,
-		})
+		result.Companies = append(result.Companies, c)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return pageResult, nil
+	if len(result.Companies) == 0 && page > 1 {
+		err = r.pool.QueryRow(ctx, `SELECT COUNT(*) `+from, filter).Scan(&result.Total)
+	}
+	return result, err
 }
 
-// AdminGetCompany returns the full admin view of one live company.
+const adminCompanyFields = `c.id, c.slug, c.name, c.tagline, c.about, c.website, c.size, COALESCE(c.created_at, c.updated_at),
+	COALESCE((SELECT w.balance_paise FROM wallets w WHERE w.company_id = c.id), 0)`
+
+// AdminGetCompany returns the admin view of one live company.
 func (r *CompanyRepository) AdminGetCompany(ctx context.Context, slug string) (*admin.CompanyAdmin, error) {
-	c := admin.CompanyAdmin{}
-	var logo, banner, countryCode string
-	err := r.pool.QueryRow(ctx, `SELECT c.id, c.slug, c.name, c.tagline, c.about, c.website, c.size, c.created_at,
-		c.logo_key, c.banner_key, c.hq_country_code
-	FROM companies c WHERE c.slug = $1 AND c.deleted_at IS NULL`, slug).
-		Scan(&c.ID, &c.Slug, &c.Name, &c.Tagline, &c.About, &c.Website, &c.Size, &c.CreatedAt, &logo, &banner, &countryCode)
+	return readAdminCompany(ctx, r.pool, slug)
+}
+
+func readAdminCompany(ctx context.Context, db interface {
+	queryRower
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, slug string) (*admin.CompanyAdmin, error) {
+	var c admin.CompanyAdmin
+	err := db.QueryRow(ctx, `SELECT `+adminCompanyFields+`
+		FROM companies c WHERE c.slug = $1 AND c.deleted_at IS NULL`, slug).
+		Scan(&c.ID, &c.Slug, &c.Name, &c.Tagline, &c.About, &c.Website, &c.Size, &c.CreatedAt, &c.WalletBalancePaise)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, &admin.NotFoundError{Message: "company not found"}
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &c, nil
+	rows, err := db.Query(ctx, `SELECT user_id::text, role, status, limit_paise, `+spentNow+`, COALESCE(spent_month::text, '')
+		FROM company_members m WHERE company_id = $1 ORDER BY created_at DESC, user_id`, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	c.Members, err = pgx.CollectRows(rows, pgx.RowToStructByPos[admin.MemberAdmin])
+	return &c, err
 }
 
-// AdminPatchCompany applies a partial override (details/branding/wallet/tier).
+// AdminPatchCompany updates only supplied company details.
 func (r *CompanyRepository) AdminPatchCompany(ctx context.Context, slug, adminID string, in *ports.CompanyAdminPatch) (*admin.CompanyAdmin, error) {
+	if in.Name != nil && strings.TrimSpace(*in.Name) == "" {
+		return nil, &admin.ValidationError{Field: "name", Message: "company name cannot be empty"}
+	}
+	if in.Size != nil && !slices.Contains(companies.Sizes, *in.Size) {
+		return nil, &admin.ValidationError{Field: "size", Message: "invalid company size"}
+	}
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
 
-	// Update company fields
-	_, err = tx.Exec(ctx, `UPDATE companies SET name = $1, tagline = $2, about = $3, website = $4, size = $5 WHERE slug = $6`, in.Name, in.Tagline, in.About, in.Website, in.Size, slug)
+	changes := make(map[string]any)
+	for field, value := range map[string]*string{
+		"name": in.Name, "tagline": in.Tagline, "about": in.About, "website": in.Website, "size": in.Size,
+	} {
+		if value != nil {
+			changes[field] = *value
+		}
+	}
+	if len(changes) > 0 {
+		if err := lockAuditActor(ctx, tx, adminID); err != nil {
+			return nil, err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE companies
+			SET name = COALESCE($2, name), tagline = COALESCE($3, tagline), about = COALESCE($4, about),
+				website = COALESCE($5, website), size = COALESCE($6, size), updated_at = NOW()
+			WHERE slug = $1 AND deleted_at IS NULL`, slug, in.Name, in.Tagline, in.About, in.Website, in.Size)
+		if err != nil {
+			return nil, err
+		}
+		if tag.RowsAffected() == 0 {
+			return nil, &admin.NotFoundError{Message: "company not found"}
+		}
+	}
+	company, err := readAdminCompany(ctx, tx, slug)
 	if err != nil {
 		return nil, err
 	}
-
+	if len(changes) > 0 {
+		if err := insertAudit(ctx, tx, &admin.AuditLog{
+			ActorID: adminID, ActorType: admin.ActorAdmin, Action: "company.updated",
+			TargetID: company.ID, TargetType: admin.TargetCompany, Changes: changes,
+		}); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
-	// Return updated company
-	return r.AdminGetCompany(ctx, slug)
+	return company, nil
 }
 
-// AdminDeleteCompany hard-deletes a company (cascade its data).
+// AdminDeleteCompany uses the regular company deletion lifecycle.
 func (r *CompanyRepository) AdminDeleteCompany(ctx context.Context, slug, adminID string) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -610,26 +649,88 @@ func (r *CompanyRepository) AdminDeleteCompany(ctx context.Context, slug, adminI
 	}
 	defer tx.Rollback(ctx)
 
-	_, err = tx.Exec(ctx, `DELETE FROM companies WHERE slug = $1`, slug)
+	if err := lockAuditActor(ctx, tx, adminID); err != nil {
+		return err
+	}
+	companyID, err := lockCompany(ctx, tx, slug)
 	if err != nil {
+		return err
+	}
+	if err := deleteCompany(ctx, tx, companyID); err != nil {
+		return err
+	}
+	if err := insertAudit(ctx, tx, &admin.AuditLog{
+		ActorID: adminID, ActorType: admin.ActorAdmin, Action: "company.deleted",
+		TargetID: companyID, TargetType: admin.TargetCompany,
+	}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
 }
 
-// AdminSetMemberDecision changes a member's role or status (bypass sole-admin).
+// AdminSetMemberDecision changes a member's role and status while preserving company invariants.
 func (r *CompanyRepository) AdminSetMemberDecision(ctx context.Context, slug, adminID, memberID string, in *ports.MemberAdminDecision) error {
-	now := time.Now()
+	if !slices.Contains([]string{companies.RoleAdmin, companies.RoleHR, companies.RoleEmployee}, in.Role) {
+		return &admin.ValidationError{Field: "role", Message: "role must be admin, hr or employee"}
+	}
+	if !slices.Contains([]string{companies.StatusCurrent, companies.StatusPast, companies.StatusPending, companies.StatusRejected}, in.Status) {
+		return &admin.ValidationError{Field: "status", Message: "status must be current, past, pending or rejected"}
+	}
+	if uuid.Validate(memberID) != nil {
+		return &admin.ValidationError{Field: "user_id", Message: "invalid member user ID"}
+	}
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
 
-	// Update member record: adjust role and status (bypassing company-admin checks)
-	_, err = tx.Exec(ctx, `UPDATE company_members SET role = $1, status = $2, updated_at = $3 WHERE company_id = (SELECT id FROM companies WHERE slug = $4) AND user_id = $5`, in.Role, in.Status, now, slug, memberID)
+	if err := lockAuditActor(ctx, tx, adminID); err != nil {
+		return err
+	}
+	companyID, err := lockCompany(ctx, tx, slug)
 	if err != nil {
 		return err
 	}
+	var role, status string
+	err = tx.QueryRow(ctx, `SELECT role, status FROM company_members WHERE company_id = $1 AND user_id = $2 FOR UPDATE`,
+		companyID, memberID).Scan(&role, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &admin.NotFoundError{Message: "company member not found"}
+	}
+	if err != nil {
+		return err
+	}
+	if role == companies.RoleAdmin && status == companies.StatusCurrent &&
+		(in.Role != companies.RoleAdmin || in.Status != companies.StatusCurrent) {
+		if err := keepAnAdmin(ctx, tx, companyID, "make someone else an admin before changing the last administrator"); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(ctx, `UPDATE company_members
+		SET role = $3, status = $4, updated_at = NOW(),
+			limit_paise = CASE WHEN $4 = 'current' THEN limit_paise ELSE 0 END,
+			spent_paise = CASE WHEN $4 = 'current' THEN spent_paise ELSE 0 END,
+			spent_month = CASE WHEN $4 = 'current' THEN spent_month ELSE NULL END
+		WHERE company_id = $1 AND user_id = $2`, companyID, memberID, in.Role, in.Status)
+	if err != nil {
+		return err
+	}
+	if err := insertAudit(ctx, tx, &admin.AuditLog{
+		ActorID: adminID, ActorType: admin.ActorAdmin, Action: "company.member_updated",
+		TargetID: companyID, TargetType: admin.TargetCompany,
+		Changes: map[string]any{"user_id": memberID, "role": in.Role, "status": in.Status},
+	}); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
+}
+
+func lockCompany(ctx context.Context, tx pgx.Tx, slug string) (string, error) {
+	var companyID string
+	err := tx.QueryRow(ctx, `SELECT id FROM companies WHERE slug = $1 AND deleted_at IS NULL FOR UPDATE`, slug).Scan(&companyID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", companies.ErrNotFound
+	}
+	return companyID, err
 }

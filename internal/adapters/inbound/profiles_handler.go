@@ -137,7 +137,7 @@ func (h *ProfileHandler) Mine(ctx *gin.Context) {
 //	@Security	sessionCookie
 //	@Param		slug	query	string	true	"Handle to check"
 //	@Success	200	{object}	adapters.Response{data=slugAvailability}
-//	@Failure	400,401,500	{object}	adapters.Response
+//	@Failure	400,401,403,500	{object}	adapters.Response
 //	@Router		/api/v1/profile/me/slug-availability [get]
 func (h *ProfileHandler) SlugAvailability(ctx *gin.Context) {
 	available, err := h.service.SlugAvailable(ctx, ctx.GetString(userIDKey), ctx.Query("slug"))
@@ -216,9 +216,9 @@ func (h *ProfileHandler) DeletePhoto(ctx *gin.Context) {
 //	@Accept		application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document
 //	@Produce	json
 //	@Security	sessionCookie
-//	@Param		body	body	string	true	"Raw PDF or DOCX bytes"
+//	@Param		body	body	string	true	"Raw PDF or DOCX bytes, up to 5 MiB"
 //	@Success	200	{object}	adapters.Response{data=domainprofiles.Profile}
-//	@Failure	400,401,404,413,415,500	{object}	adapters.Response
+//	@Failure	400,401,403,404,413,415,500	{object}	adapters.Response
 //	@Router		/api/v1/profile/me/resume [put]
 func (h *ProfileHandler) SetResume(ctx *gin.Context) {
 	data, err := io.ReadAll(ctx.Request.Body)
@@ -243,7 +243,7 @@ func (h *ProfileHandler) SetResume(ctx *gin.Context) {
 //	@Produce	json
 //	@Security	sessionCookie
 //	@Success	200	{object}	adapters.Response{data=domainprofiles.Profile}
-//	@Failure	401,404,500	{object}	adapters.Response
+//	@Failure	401,403,404,500	{object}	adapters.Response
 //	@Router		/api/v1/profile/me/resume [delete]
 func (h *ProfileHandler) DeleteResume(ctx *gin.Context) {
 	p, err := h.service.DeleteResume(ctx, ctx.GetString(userIDKey))
@@ -257,13 +257,16 @@ func (h *ProfileHandler) DeleteResume(ctx *gin.Context) {
 // owner's, not bots').
 //
 //	@Summary	Stream a profile's résumé (session optional)
+//	@Description	Access follows profile and résumé privacy. PDF defaults to inline display. DOCX is always an attachment.
 //	@ID			getProfileResume
 //	@Tags		profiles
 //	@Produce	application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document
 //	@Param		slug	path	string	true	"Profile slug"
-//	@Param		mode	query	string	false	"view (inline, the default) or download"
+//	@Param		mode	query	string	false	"Display a PDF inline or download it" Enums(view,download) default(view)
 //	@Param		src		query	string	false	"search marks a view from search"
 //	@Success	200	{file}	file
+//	@Header		200	{string}	Content-Disposition	"Inline or attachment, with the filename"
+//	@Header		200	{string}	Cache-Control	"private, no-store"
 //	@Failure	404,500	{object}	adapters.Response
 //	@Router		/api/v1/profiles/{slug}/resume [get]
 func (h *ProfileHandler) Resume(ctx *gin.Context) {
@@ -276,14 +279,18 @@ func (h *ProfileHandler) Resume(ctx *gin.Context) {
 // (the "Applied Jobs Only" context). 404 when there is none or not allowed.
 //
 //	@Summary	Stream an applicant's résumé
+//	@Description	Scoped to a recruiter or company admin with access to the application. PDF defaults to inline display. DOCX is always an attachment.
 //	@ID			getApplicantResume
 //	@Tags		applications
 //	@Produce	application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document
 //	@Security	sessionCookie
 //	@Param		id		path	string	true	"Application id"
-//	@Param		mode	query	string	false	"view (inline, the default) or download"
+//	@Param		mode	query	string	false	"Display a PDF inline or download it" Enums(view,download) default(view)
+//	@Param		src		query	string	false	"search marks an event as coming from search"
 //	@Success	200	{file}	file
-//	@Failure	401,404,500	{object}	adapters.Response
+//	@Header		200	{string}	Content-Disposition	"Inline or attachment, with the filename"
+//	@Header		200	{string}	Cache-Control	"private, no-store"
+//	@Failure	401,403,404,500	{object}	adapters.Response
 //	@Router		/api/v1/recruiter/applications/{id}/resume [get]
 func (h *ProfileHandler) ApplicantResume(ctx *gin.Context) {
 	f, err := h.service.ApplicantResume(ctx, ctx.Param("id"), ctx.GetString(userIDKey))

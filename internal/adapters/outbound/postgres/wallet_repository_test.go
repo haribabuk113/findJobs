@@ -106,6 +106,11 @@ func TestWalletTopupCreditsOnce(t *testing.T) {
 	if applied.Load() != 1 {
 		t.Fatalf("applied %d times, want 1", applied.Load())
 	}
+	mismatch := paid
+	mismatch.Currency = "USD"
+	if applied, err := repo.CompletePayment(ctx, mismatch); applied || err != payments.ErrAmountMismatch {
+		t.Fatalf("mismatched replay: applied = %v, err = %v", applied, err)
+	}
 	w, err = repo.Wallet(ctx, me, 1, 20)
 	if err != nil || w.BalancePaise != 50_000 || w.Total != 1 || len(w.Entries) != 1 {
 		t.Fatalf("after top-up = %+v, %v", w, err)
@@ -115,6 +120,9 @@ func TestWalletTopupCreditsOnce(t *testing.T) {
 	}
 	if all, err := repo.Wallet(ctx, me, 1, 0); err != nil || len(all.Entries) != 1 {
 		t.Fatalf("pageSize 0 (all entries) = %+v, %v", all, err)
+	}
+	if page, err := repo.Wallet(ctx, me, 2, 20); err != nil || page.BalancePaise != w.BalancePaise || page.Total != w.Total || len(page.Entries) != 0 {
+		t.Fatalf("past-end wallet page = %+v, %v", page, err)
 	}
 
 	// Reconciliation: the credited top-up has its ledger row; a paid one without it is reported.

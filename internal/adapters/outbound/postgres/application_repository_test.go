@@ -175,8 +175,11 @@ func TestApplyBulkPaid(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ids []string
-	for range 4 {
+	for range 5 {
 		ids = append(ids, testJob(t, jobsRepo, owner, role[0].ID, nil, false).ID)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE jobs SET application = 'External' WHERE id = $1`, ids[1]); err != nil {
+		t.Fatal(err)
 	}
 	if err := NewProfileRepository(pool).Save(ctx, candidate, testProfile("bulk-"+uuid.NewString()[:8]), nil, nil); err != nil {
 		t.Fatal(err)
@@ -187,17 +190,35 @@ func TestApplyBulkPaid(t *testing.T) {
 	}
 	day := applications.QuotaDay(time.Now())
 
-	// 1 free + 2 paid at ₹5, with ₹10 in the wallet.
-	plan, err := repo.ApplyBulk(ctx, candidate, ids[:3], day, 1, 500, true, 0)
-	if err != nil || plan.Free != 1 || plan.Paid != 2 || plan.FeePaise != 1000 || plan.WalletPaise != 1000 {
+	for _, id := range ids {
+		if err := repo.SaveJob(ctx, candidate, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 1 free + 2 paid at ₹5 and 1 external, with ₹10 in the wallet.
+	plan, err := repo.ApplyBulk(ctx, candidate, ids[:4], day, 1, 500, true, 0)
+	if err != nil || plan.Free != 1 || plan.Paid != 2 || !slices.Equal(plan.External, ids[1:2]) || plan.FeePaise != 1000 || plan.WalletPaise != 1000 {
 		t.Fatalf("dry run: %+v %v", plan, err)
 	}
-	if _, err := repo.ApplyBulk(ctx, candidate, ids[:3], day, 1, 500, false, 1); !isPaymentReason(err, applications.ReasonConfirmPaid) {
+	if _, err := repo.ApplyBulk(ctx, candidate, ids[:4], day, 1, 500, false, 1); !isPaymentReason(err, applications.ReasonConfirmPaid) {
 		t.Fatalf("wrong confirm count: %v", err)
 	}
-	res, err := repo.ApplyBulk(ctx, candidate, ids[:3], day, 1, 500, false, 2)
-	if err != nil || len(res.Applications) != 3 {
+	unchanged, err := repo.SavedJobs(ctx, candidate)
+	if err != nil || len(unchanged) != len(ids) {
+		t.Fatalf("saved jobs after refused batch: %+v %v", unchanged, err)
+	}
+	res, err := repo.ApplyBulk(ctx, candidate, ids[:4], day, 1, 500, false, 2)
+	if err != nil || len(res.Applications) != 4 {
 		t.Fatalf("confirmed: %+v %v", res, err)
+	}
+	for i, a := range res.Applications {
+		if a.JobID != ids[i] {
+			t.Fatalf("application %d points to job %s, want %s", i, a.JobID, ids[i])
+		}
+	}
+	remaining, err := repo.SavedJobs(ctx, candidate)
+	if err != nil || len(remaining) != 1 || remaining[0].JobID != ids[4] {
+		t.Fatalf("saved jobs after mixed apply: %+v %v", remaining, err)
 	}
 	var balance int64
 	var paid, entries int
@@ -207,7 +228,7 @@ func TestApplyBulkPaid(t *testing.T) {
 		t.Fatalf("balance %d, ledger rows %d, paid applications %d; want 0, 2, 2", balance, entries, paid)
 	}
 	// The wallet is empty now: nothing is applied.
-	if _, err := repo.ApplyBulk(ctx, candidate, ids[3:], day, 1, 500, false, 1); !isPaymentReason(err, applications.ReasonInsufficientBalance) {
+	if _, err := repo.ApplyBulk(ctx, candidate, ids[4:], day, 1, 500, false, 1); !isPaymentReason(err, applications.ReasonInsufficientBalance) {
 		t.Fatalf("empty wallet: %v", err)
 	}
 }

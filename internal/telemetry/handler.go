@@ -10,6 +10,14 @@ import (
 )
 
 // Handler returns an HTTP handler that serves metrics in Prometheus text format.
+//
+//	@Summary	Expose Prometheus metrics
+//	@Description	Internal scrape endpoint. Restrict network access in production.
+//	@ID	getMetrics
+//	@Tags	health
+//	@Produce	text/plain
+//	@Success	200	{string}	string	"Prometheus text exposition"
+//	@Router	/metrics [get]
 func (m *Metrics) Handler() gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		snap := m.snapshot()
@@ -28,6 +36,22 @@ func (m *Metrics) Handler() gin.HandlerFunc {
 		}
 		for k, v := range snap.pgErrors {
 			fmt.Fprintf(&b, "pg_query_errors_total{type=%q} %d\n", k, v)
+		}
+		fmt.Fprintln(&b, "# TYPE pg_query_duration_seconds histogram")
+		for query, h := range snap.pgLatency {
+			var cumulative uint64
+			for i, upper := range latencyBuckets {
+				cumulative += h.counts[i]
+				fmt.Fprintf(&b, "pg_query_duration_seconds_bucket{type=%q,le=%q} %d\n", query, strconv.FormatFloat(upper, 'g', -1, 64), cumulative)
+			}
+			fmt.Fprintf(&b, "pg_query_duration_seconds_bucket{type=%q,le=\"+Inf\"} %d\n", query, h.total)
+			fmt.Fprintf(&b, "pg_query_duration_seconds_sum{type=%q} %g\n", query, h.sum)
+			fmt.Fprintf(&b, "pg_query_duration_seconds_count{type=%q} %d\n", query, h.total)
+		}
+		if snap.pool != nil {
+			fmt.Fprintf(&b, "# TYPE db_pool_active_connections gauge\ndb_pool_active_connections %d\n", snap.pool.AcquiredConns())
+			fmt.Fprintf(&b, "# TYPE db_pool_idle_connections gauge\ndb_pool_idle_connections %d\n", snap.pool.IdleConns())
+			fmt.Fprintf(&b, "# TYPE db_pool_max_connections gauge\ndb_pool_max_connections %d\n", snap.pool.MaxConns())
 		}
 		for k, v := range snap.redisOps {
 			fmt.Fprintf(&b, "redis_operations_total{command=%q} %d\n", k, v)

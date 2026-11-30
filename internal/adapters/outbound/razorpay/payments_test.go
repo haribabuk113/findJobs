@@ -35,6 +35,13 @@ func TestCapturedPayments(t *testing.T) {
 			items = append(items, map[string]any{"id": "pay_last", "order_id": "order_last", "amount": 250, "currency": "INR", "status": "captured"},
 				map[string]any{"id": "pay_f", "order_id": "order_f", "amount": 250, "currency": "INR", "status": "failed"})
 		}
+		w.Header().Set("Content-Type", "application/json")
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(20 * time.Millisecond):
+		}
 		json.NewEncoder(w).Encode(map[string]any{"entity": "collection", "count": len(items), "items": items})
 	}))
 	defer srv.Close()

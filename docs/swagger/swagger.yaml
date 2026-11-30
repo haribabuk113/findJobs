@@ -18,10 +18,158 @@ definitions:
       status:
         type: boolean
     type: object
+  admin.AuditLog:
+    properties:
+      action:
+        type: string
+      actor_id:
+        type: string
+      actor_type:
+        type: string
+      changes:
+        additionalProperties: {}
+        type: object
+      created_at:
+        type: string
+      id:
+        type: integer
+      target_id:
+        type: string
+      target_type:
+        type: string
+    type: object
+  admin.CompanyAdmin:
+    properties:
+      about:
+        type: string
+      created_at:
+        type: string
+      credit_repost_paise:
+        type: integer
+      credit_review_extend_paise:
+        type: integer
+      id:
+        type: string
+      members:
+        items:
+          $ref: '#/definitions/admin.MemberAdmin'
+        type: array
+      name:
+        type: string
+      size:
+        type: string
+      slug:
+        type: string
+      tagline:
+        type: string
+      tier:
+        description: free | premium | none
+        type: string
+      wallet_balance_paise:
+        type: integer
+      website:
+        type: string
+    type: object
+  admin.CompanyPage:
+    properties:
+      Companies:
+        items:
+          $ref: '#/definitions/admin.CompanyAdmin'
+        type: array
+      Page:
+        type: integer
+      PageSize:
+        type: integer
+      Total:
+        type: integer
+    type: object
+  admin.JobReport:
+    properties:
+      created_at:
+        type: string
+      id:
+        type: string
+      job_id:
+        type: string
+      moderation_note:
+        type: string
+      reason:
+        type: string
+      reporter_id:
+        type: string
+      resolved_at:
+        type: string
+      status:
+        type: string
+    type: object
+  admin.JobReportPage:
+    properties:
+      Page:
+        type: integer
+      PageSize:
+        type: integer
+      Reports:
+        items:
+          $ref: '#/definitions/admin.JobReport'
+        type: array
+      Total:
+        type: integer
+    type: object
+  admin.MemberAdmin:
+    properties:
+      limit_paise:
+        type: integer
+      role:
+        description: admin | hr | employee
+        type: string
+      spent_month:
+        type: string
+      spent_paise:
+        type: integer
+      status:
+        description: current | past | pending | rejected
+        type: string
+      user_id:
+        type: string
+    type: object
+  admin.Subscription:
+    properties:
+      created_at:
+        type: string
+      created_by:
+        type: string
+      duration_days:
+        type: integer
+      expires_at:
+        type: string
+      id:
+        type: string
+      started_at:
+        type: string
+      status:
+        type: string
+      user_id:
+        type: string
+    type: object
+  admin.SubscriptionPage:
+    properties:
+      Page:
+        type: integer
+      PageSize:
+        type: integer
+      Subscriptions:
+        items:
+          $ref: '#/definitions/admin.Subscription'
+        type: array
+      Total:
+        type: integer
+    type: object
   applications.Applicant:
     properties:
       dossier:
         $ref: '#/definitions/applications.Dossier'
+      has_resume:
+        type: boolean
       id:
         type: string
       match_pct:
@@ -403,6 +551,8 @@ definitions:
     properties:
       about:
         type: string
+      image_url:
+        type: string
       name:
         type: string
       url:
@@ -415,6 +565,13 @@ definitions:
           type: string
         type: array
       industries:
+        items:
+          type: string
+        type: array
+      location_ids:
+        description: |-
+          LocationIDs are cities (GeoNames ids): a company matches when its HQ or
+          any branch is one of them (newer doc §5 "Company Filters").
         items:
           type: string
         type: array
@@ -498,11 +655,32 @@ definitions:
       version:
         type: string
     type: object
+  inbound.createSubscriptionRequest:
+    properties:
+      duration_days:
+        maximum: 365
+        minimum: 1
+        type: integer
+      status:
+        enum:
+        - active
+        - expired
+        type: string
+      user_id:
+        type: string
+    type: object
   inbound.draftRequest:
     properties:
       form:
         additionalProperties: {}
         type: object
+    type: object
+  inbound.extendSubscriptionRequest:
+    properties:
+      duration_days:
+        maximum: 365
+        minimum: 1
+        type: integer
     type: object
   inbound.jobIDsRequest:
     properties:
@@ -531,6 +709,13 @@ definitions:
         type: integer
       recruiter:
         $ref: '#/definitions/jobs.Person'
+    type: object
+  inbound.resolveReportRequest:
+    properties:
+      moderation_note:
+        type: string
+      reject:
+        type: boolean
     type: object
   inbound.roleRequest:
     properties:
@@ -1111,6 +1296,58 @@ definitions:
       total:
         type: integer
     type: object
+  ports.AdminStats:
+    properties:
+      companies:
+        type: integer
+      countries_with_jobs_companies:
+        type: integer
+      countries_with_users:
+        type: integer
+      hr_professionals:
+        type: integer
+      new_reports_24h:
+        type: integer
+      new_users_7d:
+        type: integer
+      open_jobs:
+        type: integer
+      pending_reports:
+        type: integer
+      registered_users:
+        type: integer
+    type: object
+  ports.CompanyAdminPatch:
+    properties:
+      about:
+        type: string
+      credit_repost_paise:
+        type: integer
+      credit_review_extend_paise:
+        type: integer
+      name:
+        type: string
+      size:
+        type: string
+      tagline:
+        type: string
+      tier:
+        description: free | premium | none
+        type: string
+      wallet_adjust_paise:
+        type: integer
+      website:
+        type: string
+    type: object
+  ports.MemberAdminDecision:
+    properties:
+      role:
+        description: admin | hr | employee
+        type: string
+      status:
+        description: current | past | pending | rejected
+        type: string
+    type: object
   profiles.Analytics:
     properties:
       daily:
@@ -1160,11 +1397,22 @@ definitions:
     type: object
   profiles.Education:
     properties:
+      achievements:
+        items:
+          type: string
+        type: array
       degree:
+        type: string
+      description:
         type: string
       end:
         type: string
       field:
+        type: string
+      grade:
+        description: 'GPA, percentage, class: systems vary'
+        type: string
+      honors:
         type: string
       institution:
         type: string
@@ -1184,16 +1432,32 @@ definitions:
       end:
         description: YYYY-MM, "" while current
         type: string
+      location:
+        description: read-only label of LocationID
+        type: string
+      location_id:
+        description: GeoNames id, optional
+        type: string
       promoted:
         type: boolean
+      roles:
+        items:
+          $ref: '#/definitions/profiles.Role'
+        type: array
       start:
         description: YYYY-MM
         type: string
       title:
+        description: |-
+          Older clients send one role flat on the record; on save these become
+          its single role. Never returned.
         type: string
       type:
+        description: 'work type: jobs.WorkTypes'
         type: string
       verification:
+        type: string
+      work_arrangement:
         type: string
     type: object
   profiles.Growth:
@@ -1210,7 +1474,16 @@ definitions:
       name:
         type: string
       proficiency:
+        description: |-
+          LegacyProficiency is what older clients send instead of the three
+          flags; it is read on save (as "knows all three") and never returned.
         type: string
+      read:
+        type: boolean
+      speak:
+        type: boolean
+      write:
+        type: boolean
     type: object
   profiles.Metrics:
     properties:
@@ -1239,6 +1512,12 @@ definitions:
         type: string
       contact_visibility:
         type: string
+      current_company:
+        description: Current professional status (newer doc §3).
+        type: string
+      current_location_id:
+        description: GeoNames id
+        type: string
       current_salary:
         type: number
       current_salary_period:
@@ -1249,6 +1528,10 @@ definitions:
           Privacy (newer doc §12): VisibleAll, VisibleApplied ("Applied Jobs
           Only": recruiters of jobs the candidate applied to) or, for the current
           salary only, VisibleHidden.
+        type: string
+      current_work_arrangement:
+        type: string
+      current_work_type:
         type: string
       education:
         items:
@@ -1287,6 +1570,10 @@ definitions:
         description: YYYY-MM-DD, with "Serving notice"
         type: string
       location:
+        description: |-
+          Location is the current work location's label. With CurrentLocationID
+          set the server fills it from the location tree ("Bengaluru, Karnataka,
+          India"); without one it is the free text an older client sent.
         type: string
       name:
         type: string
@@ -1321,6 +1608,11 @@ definitions:
         type: string
       relocation:
         type: string
+      resume:
+        allOf:
+        - $ref: '#/definitions/profiles.Resume'
+        description: 'read-only: set with PUT /profile/me/resume; null when none (or
+          not public)'
       resume_visibility:
         type: string
       salary_currency:
@@ -1374,6 +1666,33 @@ definitions:
       title:
         type: string
       url:
+        type: string
+    type: object
+  profiles.Resume:
+    properties:
+      format:
+        description: pdf or docx
+        type: string
+      uploaded_at:
+        type: string
+    type: object
+  profiles.Role:
+    properties:
+      achievements:
+        items:
+          type: string
+        type: array
+      end:
+        description: YYYY-MM, "" for the ongoing role
+        type: string
+      promoted:
+        type: boolean
+      responsibilities:
+        type: string
+      start:
+        description: YYYY-MM
+        type: string
+      title:
         type: string
     type: object
   profiles.SkillGroup:
@@ -1472,7 +1791,24 @@ definitions:
     properties:
       apply_fee_paise:
         type: integer
+      candidate_daily_rate_paise:
+        type: integer
+      candidate_subscription_duration_days:
+        items:
+          type: integer
+        type: array
       daily_free_applications:
+        type: integer
+      free_applicant_visibility_days:
+        description: 'Tier configuration (manual: God Mode tier settings).'
+        type: integer
+      free_application_review_days:
+        type: integer
+      free_grace_purge_days:
+        type: integer
+      free_repost_fee_paise:
+        type: integer
+      free_review_extend_fee_paise:
         type: integer
       fx_refresh_time:
         description: HH:MM, IST
@@ -1480,6 +1816,16 @@ definitions:
       job_post_fee_paise:
         type: integer
       match_sort_fee_paise:
+        type: integer
+      premium_applicant_visibility_days:
+        type: integer
+      premium_application_review_days:
+        type: integer
+      premium_grace_purge_days:
+        type: integer
+      premium_repost_fee_paise:
+        type: integer
+      premium_review_extend_fee_paise:
         type: integer
       updated_at:
         type: string
@@ -1542,6 +1888,295 @@ paths:
       summary: Delete your Referise account
       tags:
       - account
+  /api/v1/admin/audit:
+    get:
+      operationId: listAdminAudit
+      parameters:
+      - default: 50
+        description: Maximum rows, capped at 100
+        in: query
+        maximum: 100
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/adapters.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/admin.AuditLog'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: Recent God Mode audit rows
+      tags:
+      - admin
+  /api/v1/admin/companies:
+    get:
+      operationId: listAdminCompanies
+      parameters:
+      - description: Case-insensitive substring of the company name or slug
+        in: query
+        name: q
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 20
+        description: Page size, from 1 to 100
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/adapters.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/admin.CompanyPage'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: List companies for platform administration
+      tags:
+      - admin
+  /api/v1/admin/companies/{slug}:
+    delete:
+      description: Closes its jobs, cancels unresolved applications and preserves
+        financial references.
+      operationId: deleteAdminCompany
+      parameters:
+      - description: Company slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: Soft-delete a company
+      tags:
+      - admin
+    get:
+      operationId: getAdminCompany
+      parameters:
+      - description: Company slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/adapters.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/admin.CompanyAdmin'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: Get company details for platform administration
+      tags:
+      - admin
+    patch:
+      consumes:
+      - application/json
+      description: Updates the supplied name, tagline, about text, website or size.
+        Wallet and tier fields are currently ignored.
+      operationId: patchAdminCompany
+      parameters:
+      - description: Company slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      - description: Company details to write
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/ports.CompanyAdminPatch'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/adapters.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/admin.CompanyAdmin'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: Override company details
+      tags:
+      - admin
+  /api/v1/admin/companies/{slug}/members/{user_id}:
+    patch:
+      consumes:
+      - application/json
+      operationId: setAdminCompanyMemberDecision
+      parameters:
+      - description: Company slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      - description: Portal user ID
+        in: path
+        name: user_id
+        required: true
+        type: string
+      - description: Role and membership status to write
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/ports.MemberAdminDecision'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: Override a company member's role and status
+      tags:
+      - admin
   /api/v1/admin/fx/refresh:
     post:
       operationId: refreshRates
@@ -1567,6 +2202,116 @@ paths:
       security:
       - sessionCookie: []
       summary: Refresh exchange rates now (runs in the background)
+      tags:
+      - admin
+  /api/v1/admin/reports:
+    get:
+      operationId: listAdminJobReports
+      parameters:
+      - description: Report status
+        enum:
+        - new
+        - acknowledged
+        - resolved
+        in: query
+        name: status
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 20
+        description: Page size, from 1 to 100
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/adapters.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/admin.JobReportPage'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: List reported jobs
+      tags:
+      - admin
+  /api/v1/admin/reports/{id}:
+    patch:
+      consumes:
+      - application/json
+      description: Setting reject hides the reported job from public listings.
+      operationId: resolveAdminJobReport
+      parameters:
+      - description: Report ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Moderation note and listing decision
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/inbound.resolveReportRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/adapters.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/admin.JobReport'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: Resolve a job report
       tags:
       - admin
   /api/v1/admin/settings:
@@ -1643,6 +2388,183 @@ paths:
       security:
       - sessionCookie: []
       summary: Replace the platform settings
+      tags:
+      - admin
+  /api/v1/admin/stats:
+    get:
+      operationId: adminStats
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/adapters.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/ports.AdminStats'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: Platform-wide stats for the God Mode dashboard
+      tags:
+      - admin
+  /api/v1/admin/subscriptions:
+    get:
+      operationId: listAdminSubscriptions
+      parameters:
+      - default: 1
+        description: Page number
+        in: query
+        name: page
+        type: integer
+      - default: 20
+        description: Page size, from 1 to 100
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/adapters.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/admin.SubscriptionPage'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: List candidate subscriptions
+      tags:
+      - admin
+    post:
+      consumes:
+      - application/json
+      operationId: createAdminSubscription
+      parameters:
+      - description: Portal user, duration in days, and status
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/inbound.createSubscriptionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/adapters.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/admin.Subscription'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: Create a candidate subscription
+      tags:
+      - admin
+  /api/v1/admin/subscriptions/{id}/extend:
+    post:
+      consumes:
+      - application/json
+      description: Adds days to the existing expiry of an active, unexpired subscription.
+      operationId: extendAdminSubscription
+      parameters:
+      - description: Subscription ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Additional duration in days
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/inbound.extendSubscriptionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: Extend a candidate subscription
       tags:
       - admin
   /api/v1/admin/taxonomy/{kind}:
@@ -2934,6 +3856,125 @@ paths:
       summary: Reject a membership request
       tags:
       - companies
+  /api/v1/companies/{slug}/products/{index}/image:
+    delete:
+      operationId: deleteCompanyProductImage
+      parameters:
+      - description: Company slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      - description: Product position, from 0
+        in: path
+        name: index
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/adapters.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/companies.Company'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: Remove a product card's image
+      tags:
+      - companies
+    put:
+      consumes:
+      - image/jpeg
+      - image/png
+      - image/webp
+      operationId: setCompanyProductImage
+      parameters:
+      - description: Company slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      - description: Product position, from 0
+        in: path
+        name: index
+        required: true
+        type: integer
+      - description: Raw image bytes, up to 1 MiB
+        in: body
+        name: body
+        required: true
+        schema:
+          type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/adapters.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/companies.Company'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: Upload a product card's image
+      tags:
+      - companies
   /api/v1/companies/{slug}/wallet:
     get:
       operationId: getCompanyWallet
@@ -3651,6 +4692,99 @@ paths:
       summary: Upload the profile photo
       tags:
       - profiles
+  /api/v1/profile/me/resume:
+    delete:
+      operationId: deleteMyResume
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/adapters.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/profiles.Profile'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: Remove the résumé
+      tags:
+      - profiles
+    put:
+      consumes:
+      - application/pdf
+      - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+      operationId: setMyResume
+      parameters:
+      - description: Raw PDF or DOCX bytes, up to 5 MiB
+        in: body
+        name: body
+        required: true
+        schema:
+          type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/adapters.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/profiles.Profile'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: Upload the résumé
+      tags:
+      - profiles
   /api/v1/profile/me/skills:
     get:
       operationId: syncMySkills
@@ -3767,6 +4901,48 @@ paths:
       summary: Remove a skill from the profile
       tags:
       - profiles
+  /api/v1/profile/me/slug-availability:
+    get:
+      operationId: checkProfileSlug
+      parameters:
+      - description: Handle to check
+        in: query
+        name: slug
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/adapters.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/inbound.slugAvailability'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: Is a profile handle free?
+      tags:
+      - profiles
   /api/v1/profiles/{slug}:
     get:
       operationId: getPublicProfile
@@ -3835,6 +5011,55 @@ paths:
       summary: Profile Activity & Analytics
       tags:
       - profiles
+  /api/v1/profiles/{slug}/resume:
+    get:
+      description: Access follows profile and résumé privacy. PDF defaults to inline
+        display. DOCX is always an attachment.
+      operationId: getProfileResume
+      parameters:
+      - description: Profile slug
+        in: path
+        name: slug
+        required: true
+        type: string
+      - default: view
+        description: Display a PDF inline or download it
+        enum:
+        - view
+        - download
+        in: query
+        name: mode
+        type: string
+      - description: search marks a view from search
+        in: query
+        name: src
+        type: string
+      produces:
+      - application/pdf
+      - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+      responses:
+        "200":
+          description: OK
+          headers:
+            Cache-Control:
+              description: private, no-store
+              type: string
+            Content-Disposition:
+              description: Inline or attachment, with the filename
+              type: string
+          schema:
+            type: file
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      summary: Stream a profile's résumé (session optional)
+      tags:
+      - profiles
   /api/v1/recruiter/applications/{id}:
     patch:
       consumes:
@@ -3883,6 +5108,65 @@ paths:
       security:
       - sessionCookie: []
       summary: Move an applicant to another stage
+      tags:
+      - applications
+  /api/v1/recruiter/applications/{id}/resume:
+    get:
+      description: Scoped to a recruiter or company admin with access to the application.
+        PDF defaults to inline display. DOCX is always an attachment.
+      operationId: getApplicantResume
+      parameters:
+      - description: Application id
+        in: path
+        name: id
+        required: true
+        type: string
+      - default: view
+        description: Display a PDF inline or download it
+        enum:
+        - view
+        - download
+        in: query
+        name: mode
+        type: string
+      - description: search marks an event as coming from search
+        in: query
+        name: src
+        type: string
+      produces:
+      - application/pdf
+      - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+      responses:
+        "200":
+          description: OK
+          headers:
+            Cache-Control:
+              description: private, no-store
+              type: string
+            Content-Disposition:
+              description: Inline or attachment, with the filename
+              type: string
+          schema:
+            type: file
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: Stream an applicant's résumé
       tags:
       - applications
   /api/v1/recruiter/companies:
@@ -4751,6 +6035,20 @@ paths:
       summary: Liveness probe
       tags:
       - health
+  /metrics:
+    get:
+      description: Internal scrape endpoint. Restrict network access in production.
+      operationId: getMetrics
+      produces:
+      - text/plain
+      responses:
+        "200":
+          description: Prometheus text exposition
+          schema:
+            type: string
+      summary: Expose Prometheus metrics
+      tags:
+      - health
   /readyz:
     get:
       operationId: readiness
@@ -4770,7 +6068,9 @@ paths:
       - health
 securityDefinitions:
   sessionCookie:
-    in: cookie
-    name: jp_session
+    description: Send the portal session cookie as jp_session=<session ID>. In a browser,
+      use the cookie set by login.
+    in: header
+    name: Cookie
     type: apiKey
 swagger: "2.0"

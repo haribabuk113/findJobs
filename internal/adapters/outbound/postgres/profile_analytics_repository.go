@@ -54,7 +54,7 @@ func (r *ProfileAnalyticsRepository) AddEventCounts(ctx context.Context, batchID
 		INSERT INTO profile_events (user_id, kind, source, at, count)
 		SELECT t.u, t.k, t.s, t.a, t.c
 		FROM unnest($1::uuid[], $2::text[], $3::text[], $4::timestamptz[], $5::bigint[]) AS t(u, k, s, a, c)
-		WHERE EXISTS (SELECT 1 FROM profiles p WHERE p.user_id = t.u)`, users, kinds, sources, ats, ns); err != nil {
+		WHERE EXISTS (SELECT 1 FROM profiles p WHERE p.user_id = t.u FOR KEY SHARE)`, users, kinds, sources, ats, ns); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -104,14 +104,6 @@ func (r *ProfileAnalyticsRepository) Rollup(ctx context.Context, from, today tim
 	} {
 		batch.Queue(q, isoDate(from), isoDate(today))
 	}
-	br := tx.SendBatch(ctx, batch)
-	defer br.Close()
-	for range batch.Len() {
-		if _, err := br.Exec(); err != nil {
-			return err
-		}
-	}
-	batch = &pgx.Batch{}
 	for _, q := range []string{
 		`DELETE FROM profile_events WHERE at < NOW() - make_interval(days => $1)`,
 		// A batch id only has to outlive any retry of that batch.
@@ -119,14 +111,8 @@ func (r *ProfileAnalyticsRepository) Rollup(ctx context.Context, from, today tim
 	} {
 		batch.Queue(q, profileEventsKeep)
 	}
-	br = tx.SendBatch(ctx, batch)
-	defer br.Close()
-	for range batch.Len() {
-		if _, err := br.Exec(); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM profile_daily_stats WHERE day < $1::date - $2::int`, isoDate(today), profileStatsKeep); err != nil {
+	batch.Queue(`DELETE FROM profile_daily_stats WHERE day < $1::date - $2::int`, isoDate(today), profileStatsKeep)
+	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

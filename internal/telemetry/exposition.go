@@ -1,5 +1,7 @@
 package telemetry
 
+import "github.com/jackc/pgx/v5/pgxpool"
+
 type metricsSnapshot struct {
 	requests       map[[3]string]uint64
 	latency        map[string]*histogramSnapshot
@@ -9,6 +11,7 @@ type metricsSnapshot struct {
 	pgQueries      map[string]uint64
 	pgErrors       map[string]uint64
 	pgLatency      map[string]*histogramSnapshot
+	pool           *pgxpool.Stat
 	redisOps       map[string]uint64
 	redisErrors    map[string]uint64
 	redisLatency   map[string]*histogramSnapshot
@@ -35,6 +38,9 @@ func (m *Metrics) snapshot() metricsSnapshot {
 	}
 	m.collectRuntime()
 	out.runtime = m.runtime
+	if m.pool != nil {
+		out.pool = m.pool()
+	}
 	for k, v := range m.requests {
 		out.requests[k] = v
 	}

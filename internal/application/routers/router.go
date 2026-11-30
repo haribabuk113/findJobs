@@ -16,12 +16,12 @@ import (
 	"findJobs/internal/adapters/outbound/storage"
 	appaccount "findJobs/internal/application/account"
 	appadmin "findJobs/internal/application/admin"
+	appapplications "findJobs/internal/application/applications"
 	appauth "findJobs/internal/application/auth"
 	appcompanies "findJobs/internal/application/companies"
 	appjobs "findJobs/internal/application/jobs"
-	appprofiles "findJobs/internal/application/profiles"
-	appapplications "findJobs/internal/application/applications"
 	apppayments "findJobs/internal/application/payments"
+	appprofiles "findJobs/internal/application/profiles"
 	appreference "findJobs/internal/application/reference"
 	appsettings "findJobs/internal/application/settings"
 	domainaccount "findJobs/internal/domain/account"
@@ -41,7 +41,7 @@ import (
 // Request body caps: JSON documents, and raw image uploads (the largest image
 // kind, a 5 MB company banner; handlers enforce each kind's own limit).
 const (
-	maxJSONBody  = 1 << 20
+	maxJSONBody   = 1 << 20
 	maxUploadBody = 5 << 20 // the largest upload: a banner or a résumé
 )
 
@@ -122,13 +122,14 @@ func InitRoutes(cfg *config.Config, db *pgxpool.Pool, rdb *goredis.Client, bg *b
 	accountService := appaccount.NewAccountService(postgres.NewAccountRepository(db), sessions, iamClient, store, legalDocs)
 	inbound.RegisterAccountRoutes(api, inbound.NewAccountHandler(accountService), authHandler.RequireUser())
 	requireUser := authHandler.RequireConsentedUser(accountService.Gate)
+	schedules := scheduler.New(bg, db)
 
 	// Daily at 03:30 IST (and at startup): delete expired and idle sessions.
-	scheduler.Daily(bg, db, "sessions-purge", 3, 30, postgres.PurgeSessions(db, cfg.Session.IdleTimeout))
+	schedules.Daily("sessions-purge", 3, 30, postgres.PurgeSessions(db, cfg.Session.IdleTimeout))
 
 	// Landing page counters: recomputed daily at 03:45 IST (and at startup), served by GET /stats.
 	statsRepo := postgres.NewStatsRepository(db)
-	scheduler.Daily(bg, db, "landing-stats", 3, 45, statsRepo.Refresh)
+	schedules.Daily("landing-stats", 3, 45, statsRepo.Refresh)
 	inbound.RegisterStatsRoutes(api, statsRepo)
 
 	// Settings: the admin's row, except the job-post fee, which comes from config for now.
@@ -150,7 +151,7 @@ func InitRoutes(cfg *config.Config, db *pgxpool.Pool, rdb *goredis.Client, bg *b
 	// Daily FX refresh at the admin's fx_refresh_time (05:00 IST by default).
 	// Polled every 15 minutes, so a changed time applies without a restart, an
 	// empty rates table is filled at startup, and a failed refresh is retried.
-	scheduler.Every(bg, db, "fx-refresh", 15*time.Minute, func(ctx context.Context) error {
+	schedules.Every("fx-refresh", 15*time.Minute, func(ctx context.Context) error {
 		s, err := settingsRepo.Get(ctx)
 		if err != nil {
 			return err
@@ -158,7 +159,7 @@ func InitRoutes(cfg *config.Config, db *pgxpool.Pool, rdb *goredis.Client, bg *b
 		return referenceService.RefreshRatesIfDue(ctx, s.FXRefreshTime, time.Now())
 	})
 	// Daily at 00:05 IST (and at startup): hide listings past the 30-day public window.
-	scheduler.Daily(bg, db, "jobs-expiry", 0, 5, postgres.ExpireJobs(db))
+	schedules.Daily("jobs-expiry", 0, 5, postgres.ExpireJobs(db))
 
 	// Wallets and top-ups. Without Razorpay keys, wallets read as usual and top-ups return 503.
 	var gateway ports.PaymentGateway
@@ -169,7 +170,7 @@ func InitRoutes(cfg *config.Config, db *pgxpool.Pool, rdb *goredis.Client, bg *b
 	inbound.RegisterPaymentRoutes(api, inbound.NewPaymentsHandler(paymentService), requireUser)
 	if gateway != nil {
 		// Daily at 02:00 IST (and at startup): catch paid orders whose webhook never came, flag mismatches.
-		scheduler.Daily(bg, db, "payments-reconcile", 2, 0, paymentService.Reconcile)
+		schedules.Daily("payments-reconcile", 2, 0, paymentService.Reconcile)
 	}
 
 	// Recruiting: posting and managing jobs (paid posts charge through payments), job pages, recruiter cards
@@ -187,8 +188,8 @@ func InitRoutes(cfg *config.Config, db *pgxpool.Pool, rdb *goredis.Client, bg *b
 	// when Redis is down), flushed to Postgres every 5 minutes, and rolled up
 	// daily at 00:20 IST (and at startup, to catch up after downtime).
 	analyticsService := appprofiles.NewAnalyticsService(redisstore.NewProfileViewCounter(postgres.NewProfileAnalyticsRepository(db), rdb))
-	scheduler.Every(bg, db, "profile-views-flush", 5*time.Minute, analyticsService.Flush)
-	scheduler.Daily(bg, db, "profile-analytics-rollup", 0, 20, analyticsService.Rollup)
+	schedules.Every("profile-views-flush", 5*time.Minute, analyticsService.Flush)
+	schedules.Daily("profile-analytics-rollup", 0, 20, analyticsService.Rollup)
 	inbound.RegisterProfileRoutes(api, inbound.NewProfileHandler(profileService, analyticsService), authHandler.OptionalUser(), requireUser)
 
 	// Applications: Easy Apply with the daily free quota, external confirmations, applicant pipeline

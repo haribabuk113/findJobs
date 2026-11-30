@@ -224,6 +224,14 @@ func TestPaidJobPosts(t *testing.T) {
 	if _, err := repo.Pending(ctx, left.ID, employee); !jobs.IsForbidden(err) {
 		t.Fatalf("pending after leaving: %v", err)
 	}
+	if err := repo.PublishPending(ctx, left.ID, employee); !jobs.IsForbidden(err) {
+		t.Fatalf("publish after leaving: %v", err)
+	}
+	stale := *left
+	stale.ID, stale.ShareHash = uuid.NewString(), randomHex()
+	if err := repo.Create(ctx, &stale, nil); !jobs.IsForbidden(err) || jobExists(&stale) {
+		t.Fatalf("post with stale company membership: %v", err)
+	}
 
 	// The Idempotency-Key finds the first post; a second insert with it is refused.
 	keyed, _ := post(admin, nil)

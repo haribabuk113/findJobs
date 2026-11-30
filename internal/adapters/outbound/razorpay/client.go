@@ -117,9 +117,9 @@ func (c *Client) ParseWebhook(body []byte, signature string) (*payments.Paid, er
 const paymentsPage = 100
 
 // Response body size limits (bytes).
-const maxOrderResponseSize = 64 << 10 // 64 KB
+const maxOrderResponseSize = 64 << 10   // 64 KB
 const maxPaymentsResponseSize = 4 << 20 // 4 MB
-const maxPaymentsPages = 100 // 100 pages per window (~10,000 payments)
+const maxPaymentsPages = 100            // 100 pages per window (~10,000 payments)
 
 // CapturedPayments pages through GET /v1/payments for [from, to) and keeps the
 // captured ones that belong to an order. A refunded or failed payment never
@@ -139,15 +139,17 @@ func (c *Client) CapturedPayments(ctx context.Context, from, to time.Time) ([]pa
 			return nil, err
 		}
 		req.SetBasicAuth(c.keyID, c.keySecret)
-		resp, err := resilience.Do(ctx, c.http, req, resilience.WithCircuitBreaker(), resilience.WithRetryConfig())
+		// Keep the client deadline alive through the full page read. The
+		// scheduled reconciliation can rerun an incomplete scan safely.
+		resp, err := c.http.Do(req)
 		if err != nil {
 			return nil, fmt.Errorf("razorpay payments: %w", err)
 		}
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, maxPaymentsResponseSize))
+		resp.Body.Close()
 		if err != nil {
 			return nil, fmt.Errorf("razorpay payments: read body: %w", err)
 		}
-		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			return nil, fmt.Errorf("razorpay payments returned %d: %s", resp.StatusCode, raw)
 		}

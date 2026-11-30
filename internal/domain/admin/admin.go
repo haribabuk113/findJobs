@@ -146,24 +146,24 @@ type MemberAdmin struct {
 
 // CompanyPage is one page of companies for the God Mode dashboard.
 type CompanyPage struct {
-	Companies []CompanyAdmin
-	Page      int
-	PageSize  int
-	Total     int
+	Companies []CompanyAdmin `json:"Companies"`
+	Page      int            `json:"Page"`
+	PageSize  int            `json:"PageSize"`
+	Total     int            `json:"Total"`
 }
 
 // JobReportPage is one page of job reports.
 type JobReportPage struct {
-	Reports  []JobReport
-	Page     int
-	PageSize int
-	Total    int
+	Reports  []JobReport `json:"Reports"`
+	Page     int         `json:"Page"`
+	PageSize int         `json:"PageSize"`
+	Total    int         `json:"Total"`
 }
 
 // SubscriptionPage is one page of subscriptions.
 type SubscriptionPage struct {
-	Subscriptions []Subscription
-	Page          int
-	PageSize      int
-	Total         int
+	Subscriptions []Subscription `json:"Subscriptions"`
+	Page          int            `json:"Page"`
+	PageSize      int            `json:"PageSize"`
+	Total         int            `json:"Total"`
 }

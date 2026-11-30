@@ -208,6 +208,8 @@ func parseMemLimit() uint64 {
 // stat provider. The provider is called on each /metrics scrape to report
 // db pool gauges.
 func NewMetrics(pool func() *pgxpool.Stat) *Metrics {
+	defaultMetrics.mu.Lock()
+	defer defaultMetrics.mu.Unlock()
 	defaultMetrics.pool = pool
 	return defaultMetrics
 }

@@ -28,6 +28,10 @@ func (r *LocationRepository) ReplaceAll(ctx context.Context, locations []referen
 		return err
 	}
 	defer tx.Rollback(ctx)
+	// A second importer must take its DELETE snapshot after the first commits.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('findjobs:replace:locations'))`); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM locations`); err != nil {
 		return err
 	}
@@ -78,6 +82,10 @@ func (r *RatesRepository) Replace(ctx context.Context, rates reference.Rates) er
 		return err
 	}
 	defer tx.Rollback(ctx)
+	// Manual refreshes and the scheduler can run on different replicas.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('findjobs:replace:exchange_rates'))`); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM exchange_rates`); err != nil {
 		return err
 	}
@@ -88,18 +96,24 @@ func (r *RatesRepository) Replace(ctx context.Context, rates reference.Rates) er
 	}
 	// Manual "Salary": the daily job re-normalises every active listing to INR.
 	// Listings in a currency the provider dropped keep their previous amount.
+	// Avoid creating a new row version when the rounded values are unchanged.
 	if _, err := tx.Exec(ctx, `
 		UPDATE jobs j SET
 			normalized_inr_amount = ROUND(j.salary_max * r.rate_to_inr, 2),
 			salary_min_inr = ROUND(j.salary_min * r.rate_to_inr, 2)
 		FROM exchange_rates r
-		WHERE r.currency = j.currency AND j.is_visible`); err != nil {
+		WHERE r.currency = j.currency AND j.is_visible
+			AND (j.normalized_inr_amount, j.salary_min_inr) IS DISTINCT FROM
+				(ROUND(j.salary_max * r.rate_to_inr, 2), ROUND(j.salary_min * r.rate_to_inr, 2))`); err != nil {
 		return err
 	}
 	// Profiles' expected salaries too, on the same yearly INR baseline as Save.
+	// Compare at the column's scale so fractional amounts don't cause rewrites.
+	expectedSalaryINR := `ROUND(` + annualSQL("p.expected_salary * r.rate_to_inr", "p.expected_salary_period") + `, 2)`
 	if _, err := tx.Exec(ctx, `
-		UPDATE profiles p SET expected_salary_inr = `+annualSQL("p.expected_salary * r.rate_to_inr", "p.expected_salary_period")+`
-		FROM exchange_rates r WHERE r.currency = p.salary_currency`); err != nil {
+		UPDATE profiles p SET expected_salary_inr = `+expectedSalaryINR+`
+		FROM exchange_rates r WHERE r.currency = p.salary_currency
+			AND p.expected_salary_inr IS DISTINCT FROM `+expectedSalaryINR); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

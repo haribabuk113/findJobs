@@ -48,6 +48,11 @@ func TestJobVisibility(t *testing.T) {
 
 	free := testJob(t, repo, owner, d[0].ID, nil, false)
 	paid := testJob(t, repo, owner, d[0].ID, nil, true)
+	anotherCandidate := testUser(t, pool, "another candidate")
+	if _, err := pool.Exec(ctx, `INSERT INTO applications (user_id, job_id, calculated_match_score_pct)
+		VALUES ($1, $3, 70), ($2, $3, 69)`, stranger, anotherCandidate, free.ID); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := repo.Detail(ctx, free.ID, false, stranger); !jobs.IsNotFound(err) {
 		t.Errorf("free job by id: want NotFound, got %v", err)
@@ -59,6 +64,8 @@ func TestJobVisibility(t *testing.T) {
 	mine, err := repo.Detail(ctx, free.ID, false, owner)
 	if err != nil || !mine.CanManage || mine.Analytics == nil || mine.ShareHash != free.ShareHash {
 		t.Errorf("owner view: %+v, %v", mine, err)
+	} else if mine.Analytics.Applications != 2 || mine.Analytics.HighFit == nil || *mine.Analytics.HighFit != 1 {
+		t.Errorf("owner's application analytics: %+v", mine.Analytics)
 	}
 	if public, err := repo.Detail(ctx, paid.ID, false, ""); err != nil || public.CanManage {
 		t.Errorf("paid job anonymous: %+v, %v", public, err)
@@ -166,10 +173,17 @@ func TestTermChangesRepointJobs(t *testing.T) {
 	if designation != d[0].ID {
 		t.Errorf("designation not repointed: %d, want %d", designation, d[0].ID)
 	}
-	page, _ := taxonomy.List(ctx, reference.Skill, "", 1, 100)
+	page, err := taxonomy.List(ctx, reference.Skill, "", 1, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, term := range page.Terms {
-		if term.ID == a && term.Uses != 1 {
-			t.Errorf("usage count for a: %d, want 1", term.Uses)
+		if term.ID == a {
+			if term.Uses != 1 {
+				t.Errorf("usage count for a: %d, want 1", term.Uses)
+			}
+			return
 		}
 	}
+	t.Fatalf("skill %d not found in the usage page", a)
 }

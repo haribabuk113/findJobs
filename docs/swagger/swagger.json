@@ -50,6 +50,466 @@
                 }
             }
         },
+        "/api/v1/admin/audit": {
+            "get": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Recent God Mode audit rows",
+                "operationId": "listAdminAudit",
+                "parameters": [
+                    {
+                        "maximum": 100,
+                        "type": "integer",
+                        "default": 50,
+                        "description": "Maximum rows, capped at 100",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/adapters.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/admin.AuditLog"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/admin/companies": {
+            "get": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "List companies for platform administration",
+                "operationId": "listAdminCompanies",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Case-insensitive substring of the company name or slug",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 20,
+                        "description": "Page size, from 1 to 100",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/adapters.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/admin.CompanyPage"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/admin/companies/{slug}": {
+            "get": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Get company details for platform administration",
+                "operationId": "getAdminCompany",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Company slug",
+                        "name": "slug",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/adapters.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/admin.CompanyAdmin"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "description": "Closes its jobs, cancels unresolved applications and preserves financial references.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Soft-delete a company",
+                "operationId": "deleteAdminCompany",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Company slug",
+                        "name": "slug",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "description": "Updates the supplied name, tagline, about text, website or size. Wallet and tier fields are currently ignored.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Override company details",
+                "operationId": "patchAdminCompany",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Company slug",
+                        "name": "slug",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Company details to write",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ports.CompanyAdminPatch"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/adapters.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/admin.CompanyAdmin"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/admin/companies/{slug}/members/{user_id}": {
+            "patch": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Override a company member's role and status",
+                "operationId": "setAdminCompanyMemberDecision",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Company slug",
+                        "name": "slug",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Portal user ID",
+                        "name": "user_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Role and membership status to write",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ports.MemberAdminDecision"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/admin/fx/refresh": {
             "post": {
                 "security": [
@@ -86,6 +546,183 @@
                     },
                     "409": {
                         "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/admin/reports": {
+            "get": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "List reported jobs",
+                "operationId": "listAdminJobReports",
+                "parameters": [
+                    {
+                        "enum": [
+                            "new",
+                            "acknowledged",
+                            "resolved"
+                        ],
+                        "type": "string",
+                        "description": "Report status",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 20,
+                        "description": "Page size, from 1 to 100",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/adapters.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/admin.JobReportPage"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/admin/reports/{id}": {
+            "patch": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "description": "Setting reject hides the reported job from public listings.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Resolve a job report",
+                "operationId": "resolveAdminJobReport",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Report ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Moderation note and listing decision",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/inbound.resolveReportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/adapters.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/admin.JobReport"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/adapters.Response"
                         }
@@ -208,6 +845,294 @@
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/admin/stats": {
+            "get": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Platform-wide stats for the God Mode dashboard",
+                "operationId": "adminStats",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/adapters.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/ports.AdminStats"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/admin/subscriptions": {
+            "get": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "List candidate subscriptions",
+                "operationId": "listAdminSubscriptions",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 20,
+                        "description": "Page size, from 1 to 100",
+                        "name": "page_size",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/adapters.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/admin.SubscriptionPage"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Create a candidate subscription",
+                "operationId": "createAdminSubscription",
+                "parameters": [
+                    {
+                        "description": "Portal user, duration in days, and status",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/inbound.createSubscriptionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/adapters.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/admin.Subscription"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/admin/subscriptions/{id}/extend": {
+            "post": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "description": "Adds days to the existing expiry of an active, unexpired subscription.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "admin"
+                ],
+                "summary": "Extend a candidate subscription",
+                "operationId": "extendAdminSubscription",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Subscription ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Additional duration in days",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/inbound.extendSubscriptionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/adapters.Response"
                         }
@@ -2435,6 +3360,196 @@
                 }
             }
         },
+        "/api/v1/companies/{slug}/products/{index}/image": {
+            "put": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "consumes": [
+                    "image/jpeg",
+                    "image/png",
+                    "image/webp"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "companies"
+                ],
+                "summary": "Upload a product card's image",
+                "operationId": "setCompanyProductImage",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Company slug",
+                        "name": "slug",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Product position, from 0",
+                        "name": "index",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Raw image bytes, up to 1 MiB",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/adapters.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/companies.Company"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "415": {
+                        "description": "Unsupported Media Type",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "companies"
+                ],
+                "summary": "Remove a product card's image",
+                "operationId": "deleteCompanyProductImage",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Company slug",
+                        "name": "slug",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Product position, from 0",
+                        "name": "index",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/adapters.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/companies.Company"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/companies/{slug}/wallet": {
             "get": {
                 "security": [
@@ -3493,6 +4608,159 @@
                 }
             }
         },
+        "/api/v1/profile/me/resume": {
+            "put": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "consumes": [
+                    "application/pdf",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "profiles"
+                ],
+                "summary": "Upload the résumé",
+                "operationId": "setMyResume",
+                "parameters": [
+                    {
+                        "description": "Raw PDF or DOCX bytes, up to 5 MiB",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/adapters.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/profiles.Profile"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "415": {
+                        "description": "Unsupported Media Type",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "profiles"
+                ],
+                "summary": "Remove the résumé",
+                "operationId": "deleteMyResume",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/adapters.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/profiles.Profile"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/profile/me/skills": {
             "get": {
                 "security": [
@@ -3687,6 +4955,76 @@
                 }
             }
         },
+        "/api/v1/profile/me/slug-availability": {
+            "get": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "profiles"
+                ],
+                "summary": "Is a profile handle free?",
+                "operationId": "checkProfileSlug",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Handle to check",
+                        "name": "slug",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/adapters.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/inbound.slugAvailability"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/profiles/{slug}": {
             "get": {
                 "produces": [
@@ -3799,6 +5137,76 @@
                 }
             }
         },
+        "/api/v1/profiles/{slug}/resume": {
+            "get": {
+                "description": "Access follows profile and résumé privacy. PDF defaults to inline display. DOCX is always an attachment.",
+                "produces": [
+                    "application/pdf",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                ],
+                "tags": [
+                    "profiles"
+                ],
+                "summary": "Stream a profile's résumé (session optional)",
+                "operationId": "getProfileResume",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Profile slug",
+                        "name": "slug",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "view",
+                            "download"
+                        ],
+                        "type": "string",
+                        "default": "view",
+                        "description": "Display a PDF inline or download it",
+                        "name": "mode",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "search marks a view from search",
+                        "name": "src",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        },
+                        "headers": {
+                            "Cache-Control": {
+                                "type": "string",
+                                "description": "private, no-store"
+                            },
+                            "Content-Disposition": {
+                                "type": "string",
+                                "description": "Inline or attachment, with the filename"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/recruiter/applications/{id}": {
             "patch": {
                 "security": [
@@ -3862,6 +5270,93 @@
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/recruiter/applications/{id}/resume": {
+            "get": {
+                "security": [
+                    {
+                        "sessionCookie": []
+                    }
+                ],
+                "description": "Scoped to a recruiter or company admin with access to the application. PDF defaults to inline display. DOCX is always an attachment.",
+                "produces": [
+                    "application/pdf",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                ],
+                "tags": [
+                    "applications"
+                ],
+                "summary": "Stream an applicant's résumé",
+                "operationId": "getApplicantResume",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Application id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "view",
+                            "download"
+                        ],
+                        "type": "string",
+                        "default": "view",
+                        "description": "Display a PDF inline or download it",
+                        "name": "mode",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "search marks an event as coming from search",
+                        "name": "src",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        },
+                        "headers": {
+                            "Cache-Control": {
+                                "type": "string",
+                                "description": "private, no-store"
+                            },
+                            "Content-Disposition": {
+                                "type": "string",
+                                "description": "Inline or attachment, with the filename"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/adapters.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/adapters.Response"
                         }
@@ -5314,6 +6809,27 @@
                 }
             }
         },
+        "/metrics": {
+            "get": {
+                "description": "Internal scrape endpoint. Restrict network access in production.",
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "health"
+                ],
+                "summary": "Expose Prometheus metrics",
+                "operationId": "getMetrics",
+                "responses": {
+                    "200": {
+                        "description": "Prometheus text exposition",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/readyz": {
             "get": {
                 "produces": [
@@ -5369,11 +6885,235 @@
                 }
             }
         },
+        "admin.AuditLog": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "actor_id": {
+                    "type": "string"
+                },
+                "actor_type": {
+                    "type": "string"
+                },
+                "changes": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "target_id": {
+                    "type": "string"
+                },
+                "target_type": {
+                    "type": "string"
+                }
+            }
+        },
+        "admin.CompanyAdmin": {
+            "type": "object",
+            "properties": {
+                "about": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "credit_repost_paise": {
+                    "type": "integer"
+                },
+                "credit_review_extend_paise": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "members": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/admin.MemberAdmin"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "size": {
+                    "type": "string"
+                },
+                "slug": {
+                    "type": "string"
+                },
+                "tagline": {
+                    "type": "string"
+                },
+                "tier": {
+                    "description": "free | premium | none",
+                    "type": "string"
+                },
+                "wallet_balance_paise": {
+                    "type": "integer"
+                },
+                "website": {
+                    "type": "string"
+                }
+            }
+        },
+        "admin.CompanyPage": {
+            "type": "object",
+            "properties": {
+                "Companies": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/admin.CompanyAdmin"
+                    }
+                },
+                "Page": {
+                    "type": "integer"
+                },
+                "PageSize": {
+                    "type": "integer"
+                },
+                "Total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "admin.JobReport": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "job_id": {
+                    "type": "string"
+                },
+                "moderation_note": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "reporter_id": {
+                    "type": "string"
+                },
+                "resolved_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "admin.JobReportPage": {
+            "type": "object",
+            "properties": {
+                "Page": {
+                    "type": "integer"
+                },
+                "PageSize": {
+                    "type": "integer"
+                },
+                "Reports": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/admin.JobReport"
+                    }
+                },
+                "Total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "admin.MemberAdmin": {
+            "type": "object",
+            "properties": {
+                "limit_paise": {
+                    "type": "integer"
+                },
+                "role": {
+                    "description": "admin | hr | employee",
+                    "type": "string"
+                },
+                "spent_month": {
+                    "type": "string"
+                },
+                "spent_paise": {
+                    "type": "integer"
+                },
+                "status": {
+                    "description": "current | past | pending | rejected",
+                    "type": "string"
+                },
+                "user_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "admin.Subscription": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "duration_days": {
+                    "type": "integer"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "user_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "admin.SubscriptionPage": {
+            "type": "object",
+            "properties": {
+                "Page": {
+                    "type": "integer"
+                },
+                "PageSize": {
+                    "type": "integer"
+                },
+                "Subscriptions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/admin.Subscription"
+                    }
+                },
+                "Total": {
+                    "type": "integer"
+                }
+            }
+        },
         "applications.Applicant": {
             "type": "object",
             "properties": {
                 "dossier": {
                     "$ref": "#/definitions/applications.Dossier"
+                },
+                "has_resume": {
+                    "type": "boolean"
                 },
                 "id": {
                     "type": "string"
@@ -5938,6 +7678,9 @@
                 "about": {
                     "type": "string"
                 },
+                "image_url": {
+                    "type": "string"
+                },
                 "name": {
                     "type": "string"
                 },
@@ -5956,6 +7699,13 @@
                     }
                 },
                 "industries": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "location_ids": {
+                    "description": "LocationIDs are cities (GeoNames ids): a company matches when its HQ or\nany branch is one of them (newer doc §5 \"Company Filters\").",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -6078,12 +7828,42 @@
                 }
             }
         },
+        "inbound.createSubscriptionRequest": {
+            "type": "object",
+            "properties": {
+                "duration_days": {
+                    "type": "integer",
+                    "maximum": 365,
+                    "minimum": 1
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "active",
+                        "expired"
+                    ]
+                },
+                "user_id": {
+                    "type": "string"
+                }
+            }
+        },
         "inbound.draftRequest": {
             "type": "object",
             "properties": {
                 "form": {
                     "type": "object",
                     "additionalProperties": {}
+                }
+            }
+        },
+        "inbound.extendSubscriptionRequest": {
+            "type": "object",
+            "properties": {
+                "duration_days": {
+                    "type": "integer",
+                    "maximum": 365,
+                    "minimum": 1
                 }
             }
         },
@@ -6128,6 +7908,17 @@
                 },
                 "recruiter": {
                     "$ref": "#/definitions/jobs.Person"
+                }
+            }
+        },
+        "inbound.resolveReportRequest": {
+            "type": "object",
+            "properties": {
+                "moderation_note": {
+                    "type": "string"
+                },
+                "reject": {
+                    "type": "boolean"
                 }
             }
         },
@@ -6984,6 +8775,84 @@
                 }
             }
         },
+        "ports.AdminStats": {
+            "type": "object",
+            "properties": {
+                "companies": {
+                    "type": "integer"
+                },
+                "countries_with_jobs_companies": {
+                    "type": "integer"
+                },
+                "countries_with_users": {
+                    "type": "integer"
+                },
+                "hr_professionals": {
+                    "type": "integer"
+                },
+                "new_reports_24h": {
+                    "type": "integer"
+                },
+                "new_users_7d": {
+                    "type": "integer"
+                },
+                "open_jobs": {
+                    "type": "integer"
+                },
+                "pending_reports": {
+                    "type": "integer"
+                },
+                "registered_users": {
+                    "type": "integer"
+                }
+            }
+        },
+        "ports.CompanyAdminPatch": {
+            "type": "object",
+            "properties": {
+                "about": {
+                    "type": "string"
+                },
+                "credit_repost_paise": {
+                    "type": "integer"
+                },
+                "credit_review_extend_paise": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "size": {
+                    "type": "string"
+                },
+                "tagline": {
+                    "type": "string"
+                },
+                "tier": {
+                    "description": "free | premium | none",
+                    "type": "string"
+                },
+                "wallet_adjust_paise": {
+                    "type": "integer"
+                },
+                "website": {
+                    "type": "string"
+                }
+            }
+        },
+        "ports.MemberAdminDecision": {
+            "type": "object",
+            "properties": {
+                "role": {
+                    "description": "admin | hr | employee",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "current | past | pending | rejected",
+                    "type": "string"
+                }
+            }
+        },
         "profiles.Analytics": {
             "type": "object",
             "properties": {
@@ -7057,13 +8926,29 @@
         "profiles.Education": {
             "type": "object",
             "properties": {
+                "achievements": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "degree": {
+                    "type": "string"
+                },
+                "description": {
                     "type": "string"
                 },
                 "end": {
                     "type": "string"
                 },
                 "field": {
+                    "type": "string"
+                },
+                "grade": {
+                    "description": "GPA, percentage, class: systems vary",
+                    "type": "string"
+                },
+                "honors": {
                     "type": "string"
                 },
                 "institution": {
@@ -7093,20 +8978,39 @@
                     "description": "YYYY-MM, \"\" while current",
                     "type": "string"
                 },
+                "location": {
+                    "description": "read-only label of LocationID",
+                    "type": "string"
+                },
+                "location_id": {
+                    "description": "GeoNames id, optional",
+                    "type": "string"
+                },
                 "promoted": {
                     "type": "boolean"
+                },
+                "roles": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/profiles.Role"
+                    }
                 },
                 "start": {
                     "description": "YYYY-MM",
                     "type": "string"
                 },
                 "title": {
+                    "description": "Older clients send one role flat on the record; on save these become\nits single role. Never returned.",
                     "type": "string"
                 },
                 "type": {
+                    "description": "work type: jobs.WorkTypes",
                     "type": "string"
                 },
                 "verification": {
+                    "type": "string"
+                },
+                "work_arrangement": {
                     "type": "string"
                 }
             }
@@ -7132,7 +9036,17 @@
                     "type": "string"
                 },
                 "proficiency": {
+                    "description": "LegacyProficiency is what older clients send instead of the three\nflags; it is read on save (as \"knows all three\") and never returned.",
                     "type": "string"
+                },
+                "read": {
+                    "type": "boolean"
+                },
+                "speak": {
+                    "type": "boolean"
+                },
+                "write": {
+                    "type": "boolean"
                 }
             }
         },
@@ -7176,6 +9090,14 @@
                 "contact_visibility": {
                     "type": "string"
                 },
+                "current_company": {
+                    "description": "Current professional status (newer doc §3).",
+                    "type": "string"
+                },
+                "current_location_id": {
+                    "description": "GeoNames id",
+                    "type": "string"
+                },
                 "current_salary": {
                     "type": "number"
                 },
@@ -7185,6 +9107,12 @@
                 },
                 "current_salary_visibility": {
                     "description": "Privacy (newer doc §12): VisibleAll, VisibleApplied (\"Applied Jobs\nOnly\": recruiters of jobs the candidate applied to) or, for the current\nsalary only, VisibleHidden.",
+                    "type": "string"
+                },
+                "current_work_arrangement": {
+                    "type": "string"
+                },
+                "current_work_type": {
                     "type": "string"
                 },
                 "education": {
@@ -7238,6 +9166,7 @@
                     "type": "string"
                 },
                 "location": {
+                    "description": "Location is the current work location's label. With CurrentLocationID\nset the server fills it from the location tree (\"Bengaluru, Karnataka,\nIndia\"); without one it is the free text an older client sent.",
                     "type": "string"
                 },
                 "name": {
@@ -7284,6 +9213,14 @@
                 },
                 "relocation": {
                     "type": "string"
+                },
+                "resume": {
+                    "description": "read-only: set with PUT /profile/me/resume; null when none (or not public)",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/profiles.Resume"
+                        }
+                    ]
                 },
                 "resume_visibility": {
                     "type": "string"
@@ -7363,6 +9300,46 @@
                     "type": "string"
                 },
                 "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "profiles.Resume": {
+            "type": "object",
+            "properties": {
+                "format": {
+                    "description": "pdf or docx",
+                    "type": "string"
+                },
+                "uploaded_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "profiles.Role": {
+            "type": "object",
+            "properties": {
+                "achievements": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "end": {
+                    "description": "YYYY-MM, \"\" for the ongoing role",
+                    "type": "string"
+                },
+                "promoted": {
+                    "type": "boolean"
+                },
+                "responsibilities": {
+                    "type": "string"
+                },
+                "start": {
+                    "description": "YYYY-MM",
+                    "type": "string"
+                },
+                "title": {
                     "type": "string"
                 }
             }
@@ -7514,7 +9491,32 @@
                 "apply_fee_paise": {
                     "type": "integer"
                 },
+                "candidate_daily_rate_paise": {
+                    "type": "integer"
+                },
+                "candidate_subscription_duration_days": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
                 "daily_free_applications": {
+                    "type": "integer"
+                },
+                "free_applicant_visibility_days": {
+                    "description": "Tier configuration (manual: God Mode tier settings).",
+                    "type": "integer"
+                },
+                "free_application_review_days": {
+                    "type": "integer"
+                },
+                "free_grace_purge_days": {
+                    "type": "integer"
+                },
+                "free_repost_fee_paise": {
+                    "type": "integer"
+                },
+                "free_review_extend_fee_paise": {
                     "type": "integer"
                 },
                 "fx_refresh_time": {
@@ -7525,6 +9527,21 @@
                     "type": "integer"
                 },
                 "match_sort_fee_paise": {
+                    "type": "integer"
+                },
+                "premium_applicant_visibility_days": {
+                    "type": "integer"
+                },
+                "premium_application_review_days": {
+                    "type": "integer"
+                },
+                "premium_grace_purge_days": {
+                    "type": "integer"
+                },
+                "premium_repost_fee_paise": {
+                    "type": "integer"
+                },
+                "premium_review_extend_fee_paise": {
                     "type": "integer"
                 },
                 "updated_at": {
@@ -7565,9 +9582,10 @@
     },
     "securityDefinitions": {
         "sessionCookie": {
+            "description": "Send the portal session cookie as jp_session=\u003csession ID\u003e. In a browser, use the cookie set by login.",
             "type": "apiKey",
-            "name": "jp_session",
-            "in": "cookie"
+            "name": "Cookie",
+            "in": "header"
         }
     }
 }

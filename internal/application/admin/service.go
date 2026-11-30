@@ -27,7 +27,7 @@ type AdminService interface {
 	// CreateSubscription grants a fixed-duration premium subscription.
 	CreateSubscription(ctx context.Context, s *admin.Subscription) error
 	// ExtendSubscription renews an active subscription by duration days.
-	ExtendSubscription(ctx context.Context, id string, durationDays int) error
+	ExtendSubscription(ctx context.Context, id, actorID string, durationDays int) error
 	// ListSubscriptions returns a user's subscriptions, paged.
 	ListSubscriptions(ctx context.Context, userID string, page, pageSize int) (*admin.SubscriptionPage, error)
 	// ExpireSubscriptions marks expired subscriptions and returns user ids.
@@ -37,10 +37,9 @@ type AdminService interface {
 	ListCompanies(ctx context.Context, in *CompanyListInput) (*admin.CompanyPage, error)
 	// GetCompany returns the full admin view of one company.
 	GetCompany(ctx context.Context, slug string) (*admin.CompanyAdmin, error)
-	// PatchCompany overrides company details, branding, wallet and tier for a
-	// platform admin (God Mode), bypassing the company-admin checks.
+	// PatchCompany updates supplied company details for a platform admin.
 	PatchCompany(ctx context.Context, slug, adminID string, in *ports.CompanyAdminPatch) (*admin.CompanyAdmin, error)
-	// DeleteCompany hard-deletes a company (soft delete is for its own admins).
+	// DeleteCompany uses the company soft-delete lifecycle for a platform admin.
 	DeleteCompany(ctx context.Context, slug, adminID string) error
 	// SetMemberDecision applies a platform admin override for one member.
 	SetMemberDecision(ctx context.Context, slug, adminID, memberID string, in *ports.MemberAdminDecision) error

@@ -81,27 +81,31 @@ func (r *RecruitingRepository) Create(ctx context.Context, rec *jobs.Record, cha
 	if charge != nil && charge.Method == jobs.PayOutOfPocket {
 		status, visible = jobs.StatePending, false
 	}
-	tx, err := r.pool.Begin(ctx)
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	_, err = tx.Exec(ctx, `
+	if err := lockPostingScope(ctx, tx, rec.RecruiterID, rec.CompanyID); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `
 		INSERT INTO jobs (id, share_hash, recruiter_id, company_id, company_name_text, title, designation_id,
 			skill_ids, salary_max, currency, normalized_inr_amount, hide_salary, experience_years, location_ids,
 			location_type, location_label, work_modes, work_types, notice_periods, relocation, interview_stages,
 			interview_rounds, tier, application, external_url, description_md, is_visible, status, post_idempotency_key)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $10, $8, $9, `+inrMax+`, $11, $12, $13, $14, '', $15, $16, $17, $18,
-			$19, $20, $21, $22, $23, $24, $25, $26, NULLIF($27, ''))`,
+			$19, $20, $21, $22, $23, $24, $25, $26, NULLIF($27, ''))
+		ON CONFLICT (recruiter_id, post_idempotency_key) DO NOTHING`,
 		rec.ID, rec.ShareHash, rec.RecruiterID, rec.CompanyID, rec.CompanyName, rec.Designation, rec.DesignationID,
 		rec.SalaryMax, rec.Currency, rec.SkillIDs, rec.HideSalary, rec.MinExperience, rec.LocationIDs,
 		locationType(rec), rec.WorkModes, rec.WorkTypes, rec.NoticePeriods, rec.Relocation, rec.InterviewStages,
 		rec.RoundCount(), rec.DBTier, rec.Application, rec.ExternalURL, rec.Description, visible, status, rec.IdempotencyKey)
-	if isUniqueViolation(err) && rec.IdempotencyKey != "" {
-		return jobs.ErrPostInProgress // a parallel retry of the same post got there first
-	}
 	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return jobs.ErrPostInProgress // a parallel retry of the same post got there first
 	}
 	if charge != nil && charge.Method == jobs.PayCompanyCredits {
 		if err := chargeCompanyPost(ctx, tx, *rec.CompanyID, rec.RecruiterID, rec.ID, charge.FeePaise); err != nil {
@@ -109,6 +113,36 @@ func (r *RecruitingRepository) Create(ctx context.Context, rec *jobs.Record, cha
 		}
 	}
 	return tx.Commit(ctx)
+}
+
+// lockPostingScope orders writes with account deletion and company changes.
+// Recheck membership after locking the company to see changes committed while waiting.
+func lockPostingScope(ctx context.Context, tx pgx.Tx, recruiterID string, companyID *string) error {
+	var found int
+	err := tx.QueryRow(ctx, `SELECT 1 FROM users WHERE id = $1 AND status <> 'deleted' FOR KEY SHARE`, recruiterID).Scan(&found)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &jobs.ForbiddenError{Message: "this account cannot post jobs"}
+	}
+	if err != nil || companyID == nil {
+		return err
+	}
+	err = tx.QueryRow(ctx, `SELECT 1 FROM companies WHERE id = $1 AND deleted_at IS NULL FOR SHARE`, *companyID).Scan(&found)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &jobs.NotFoundError{Message: "company not found"}
+	}
+	if err != nil {
+		return err
+	}
+	var current bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM company_members
+		WHERE company_id = $1 AND user_id = $2 AND status = 'current')`, *companyID, recruiterID).Scan(&current)
+	if err != nil {
+		return err
+	}
+	if !current {
+		return &jobs.ForbiddenError{Message: "you can only post under companies you're an approved member of"}
+	}
+	return nil
 }
 
 func (r *RecruitingRepository) PostByKey(ctx context.Context, userID, key string) (string, error) {
@@ -139,11 +173,32 @@ func (r *RecruitingRepository) Pending(ctx context.Context, id, userID string) (
 }
 
 func (r *RecruitingRepository) PublishPending(ctx context.Context, id, userID string) error {
-	tag, err := r.pool.Exec(ctx, `UPDATE jobs SET `+publishPending+` WHERE id = $1 AND recruiter_id = $2 AND status = 'pending_payment'`, id, userID)
-	if err == nil && tag.RowsAffected() == 0 {
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var companyID *string
+	err = tx.QueryRow(ctx, `SELECT company_id FROM jobs WHERE id = $1 AND recruiter_id = $2 AND status = 'pending_payment'`,
+		id, userID).Scan(&companyID)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return jobs.ErrAlreadyPaid
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if err := lockPostingScope(ctx, tx, userID, companyID); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE jobs SET `+publishPending+` WHERE id = $1 AND recruiter_id = $2 AND status = 'pending_payment'`, id, userID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return jobs.ErrAlreadyPaid
+	}
+	return tx.Commit(ctx)
 }
 
 // publishPending is the SET list that publishes a paid pending job: its
@@ -210,23 +265,45 @@ func (r *RecruitingRepository) whyUnchanged(ctx context.Context, id, userID stri
 func (r *RecruitingRepository) Repost(ctx context.Context, id, userID string) error {
 	// Manual: reposting restarts the 30-day window. A company job can only be
 	// reposted while the poster is still a current member.
-	tag, err := r.pool.Exec(ctx, `
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var companyID *string
+	err = tx.QueryRow(ctx, `SELECT company_id FROM jobs WHERE id = $1 AND recruiter_id = $2`, id, userID).Scan(&companyID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return jobs.ErrJobNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if err := lockPostingScope(ctx, tx, userID, companyID); err != nil {
+		if jobs.IsNotFound(err) || jobs.IsForbidden(err) {
+			return &jobs.ForbiddenError{Message: "you're no longer a member of this job's company, so it can't be reposted"}
+		}
+		return err
+	}
+
+	tag, err := tx.Exec(ctx, `
 		UPDATE jobs j SET status = 'active', posted_at = NOW(), is_visible = (j.tier = 'Premium'), updated_at = NOW(),
 			-- Hidden jobs miss the FX re-normalisation, so bring the INR amounts up to today's rate.
 			normalized_inr_amount = COALESCE(ROUND(j.salary_max * (SELECT rate_to_inr FROM exchange_rates WHERE currency = j.currency), 2), j.normalized_inr_amount),
 			salary_min_inr = COALESCE(ROUND(j.salary_min * (SELECT rate_to_inr FROM exchange_rates WHERE currency = j.currency), 2), j.salary_min_inr)
-		WHERE j.id = $1 AND j.recruiter_id = $2 AND j.status <> 'pending_payment' AND (j.company_id IS NULL OR EXISTS (
-			SELECT 1 FROM company_members m JOIN companies c ON c.id = m.company_id
-			WHERE m.company_id = j.company_id AND m.user_id = $2 AND m.status = 'current' AND c.deleted_at IS NULL))`,
+		WHERE j.id = $1 AND j.recruiter_id = $2 AND j.status <> 'pending_payment'`,
 		id, userID)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return r.whyUnchanged(ctx, id, userID,
-			&jobs.ForbiddenError{Message: "you're no longer a member of this job's company, so it can't be reposted"})
+		// Release the transaction before consulting the pool for the current state.
+		if err := tx.Rollback(ctx); err != nil {
+			return err
+		}
+		return r.whyUnchanged(ctx, id, userID, jobs.ErrJobNotFound)
 	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 // ExpireJobs is the daily job for the manual's 30-day public cap: active
@@ -288,16 +365,21 @@ func (r *RecruitingRepository) Detail(ctx context.Context, key string, byShareHa
 			CASE WHEN j.application = 'External' THEN j.external_url ELSE '' END,
 			u.id::text, u.name, co.slug, co.name, co.tagline, co.size, co.logo_key, co.website,
 			(SELECT a.submitted_at FROM applications a WHERE a.job_id = j.id AND a.user_id = NULLIF($2, '')::uuid),
-			-- COALESCE: an anonymous viewer makes the comparison NULL, not false.
-			COALESCE(j.recruiter_id = NULLIF($2, '')::uuid OR EXISTS (SELECT 1 FROM company_members m
-				WHERE m.company_id = j.company_id AND m.user_id = NULLIF($2, '')::uuid
-				AND m.role = 'admin' AND m.status = 'current'), FALSE),
+			viewer.can_manage,
 			j.share_hash, (j.tier = 'Premium' AND j.is_visible),
-			(SELECT COUNT(*) FROM applications a WHERE a.job_id = j.id),
-			(SELECT COUNT(*) FROM applications a WHERE a.job_id = j.id AND a.calculated_match_score_pct >= 70),
+			application_stats.total, application_stats.high_fit,
 			j.outbound_clicks, j.salary_min::float8, j.salary_max::float8, j.currency::text
 		FROM jobs j LEFT JOIN companies co ON co.id = j.company_id AND co.deleted_at IS NULL
 		LEFT JOIN users u ON u.id = j.recruiter_id
+		CROSS JOIN LATERAL (
+			SELECT COALESCE(j.recruiter_id = NULLIF($2, '')::uuid OR EXISTS (
+				SELECT 1 FROM company_members m WHERE m.company_id = j.company_id
+					AND m.user_id = NULLIF($2, '')::uuid AND m.role = 'admin' AND m.status = 'current'), FALSE) AS can_manage
+		) viewer
+		CROSS JOIN LATERAL (
+			SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE a.calculated_match_score_pct >= 70) AS high_fit
+			FROM applications a WHERE viewer.can_manage AND a.job_id = j.id
+		) application_stats
 		WHERE `+keyColumn+` = $1`, key, viewerID).Scan(targets...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, jobs.ErrJobNotFound

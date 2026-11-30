@@ -99,7 +99,7 @@ func (r *AccountRepository) DeleteAccount(ctx context.Context, userID string) (k
 		return nil, &account.SoleAdminError{Companies: sole}
 	}
 
-	if err := tx.QueryRow(ctx, `SELECT array_remove(ARRAY[photo_key, resume_key], NULL) FROM profiles WHERE user_id = $1`,
+	if err := tx.QueryRow(ctx, `SELECT array_remove(ARRAY[photo_key, resume_key], NULL) FROM profiles WHERE user_id = $1 FOR UPDATE`,
 		userID).Scan(&keys); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
@@ -127,15 +127,8 @@ func (r *AccountRepository) DeleteAccount(ctx context.Context, userID string) (k
 	} {
 		batch.Queue(q, userID)
 	}
-	br := tx.SendBatch(ctx, batch)
-	defer br.Close()
-	for range batch.Len() {
-		if _, err := br.Exec(); err != nil {
-			return nil, err
-		}
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO account_events (user_id, ecosystem_id, kind) VALUES ($1, $2, 'deleted')`,
-		userID, ecosystemID); err != nil {
+	batch.Queue(`INSERT INTO account_events (user_id, ecosystem_id, kind) VALUES ($1, $2, 'deleted')`, userID, ecosystemID)
+	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(ctx); err != nil {

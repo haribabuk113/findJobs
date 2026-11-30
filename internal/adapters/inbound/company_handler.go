@@ -36,7 +36,7 @@ func RegisterCompanyRoutes(api *gin.RouterGroup, h *CompanyHandler, optionalUser
 	c.PUT("/:slug/logo", requireUser, h.Logo)
 	c.PUT("/:slug/banner", requireUser, h.Banner)
 	c.PUT("/:slug/products/:index/image", requireUser, h.ProductImage)
-	c.DELETE("/:slug/products/:index/image", requireUser, h.ProductImage)
+	c.DELETE("/:slug/products/:index/image", requireUser, h.DeleteProductImage)
 	c.GET("/:slug/dashboard", requireUser, h.Dashboard)
 	c.GET("/:slug/members", requireUser, h.Members)
 	c.POST("/:slug/members/:user_id/approve", requireUser, h.Approve)
@@ -200,11 +200,9 @@ func (h *CompanyHandler) Logo(ctx *gin.Context) { h.image("logo")(ctx) }
 //	@Router		/api/v1/companies/{slug}/banner [put]
 func (h *CompanyHandler) Banner(ctx *gin.Context) { h.image("banner")(ctx) }
 
-// ProductImage handles PUT (raw image body, ≤1 MB) and DELETE on
-// /companies/:slug/products/:index/image: the image of the product card at
-// index (0-based, as saved). Save the company first so the card exists.
+// ProductImage uploads an image for an existing company product card.
 //
-//	@Summary	Upload or remove a product card's image
+//	@Summary	Upload a product card's image
 //	@ID			setCompanyProductImage
 //	@Tags		companies
 //	@Accept		image/jpeg,image/png,image/webp
@@ -212,11 +210,10 @@ func (h *CompanyHandler) Banner(ctx *gin.Context) { h.image("banner")(ctx) }
 //	@Security	sessionCookie
 //	@Param		slug	path	string	true	"Company slug"
 //	@Param		index	path	int		true	"Product position, from 0"
-//	@Param		body	body	string	false	"Raw image bytes (PUT)"
+//	@Param		body	body	string	true	"Raw image bytes, up to 1 MiB"
 //	@Success	200	{object}	adapters.Response{data=domaincompanies.Company}
 //	@Failure	400,401,403,404,413,415,500	{object}	adapters.Response
 //	@Router		/api/v1/companies/{slug}/products/{index}/image [put]
-//	@Router		/api/v1/companies/{slug}/products/{index}/image [delete]
 func (h *CompanyHandler) ProductImage(ctx *gin.Context) {
 	index, err := strconv.Atoi(ctx.Param("index"))
 	if err != nil {
@@ -240,6 +237,22 @@ func (h *CompanyHandler) ProductImage(ctx *gin.Context) {
 	}
 	company, err := h.service.SetProductImage(ctx, ctx.GetString(userIDKey), ctx.Param("slug"), index, ctx.ContentType(), data)
 	respond(ctx, http.StatusOK, "Product image updated", company, err)
+}
+
+// DeleteProductImage removes an image from an existing company product card.
+//
+//	@Summary	Remove a product card's image
+//	@ID			deleteCompanyProductImage
+//	@Tags		companies
+//	@Produce	json
+//	@Security	sessionCookie
+//	@Param		slug	path	string	true	"Company slug"
+//	@Param		index	path	int		true	"Product position, from 0"
+//	@Success	200	{object}	adapters.Response{data=domaincompanies.Company}
+//	@Failure	400,401,403,404,500	{object}	adapters.Response
+//	@Router		/api/v1/companies/{slug}/products/{index}/image [delete]
+func (h *CompanyHandler) DeleteProductImage(ctx *gin.Context) {
+	h.ProductImage(ctx)
 }
 
 // image handles PUT /companies/:slug/{logo,banner} with the raw image as the body.

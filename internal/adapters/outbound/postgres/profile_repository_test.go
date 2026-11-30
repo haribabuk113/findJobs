@@ -2,17 +2,147 @@ package postgres
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"findJobs/internal/domain/companies"
 	"findJobs/internal/domain/profiles"
 	"findJobs/internal/domain/reference"
 	"findJobs/internal/ports"
 )
+
+func waitForTransactionLock(t *testing.T, ctx context.Context, pool *pgxpool.Pool, blocker int32) {
+	t.Helper()
+	for {
+		var waiting bool
+		err := pool.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT FROM pg_stat_activity
+				WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))
+			)`, blocker).Scan(&waiting)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("writer did not wait for the transaction lock")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+func TestAddSkillChecksQuotaAfterProfileLock(t *testing.T) {
+	pool := testPool(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	user := testUser(t, pool, "skill-limit")
+	if _, err := pool.Exec(ctx, `INSERT INTO profiles (user_id, slug, name) VALUES ($1, $2, 'Skill limit')`,
+		user, "it-"+uuid.NewString()[:8]); err != nil {
+		t.Fatal(err)
+	}
+	skillNames := make([]string, profiles.MaxSkills+1)
+	for i := range skillNames {
+		skillNames[i] = fmt.Sprintf("Quota skill %d", i)
+	}
+	terms, _, err := NewTaxonomyRepository(pool).Resolve(ctx, reference.Skill, names(t, skillNames...), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]int64, len(terms))
+	for i, term := range terms {
+		ids[i] = term.ID
+	}
+	t.Cleanup(func() {
+		if _, err := pool.Exec(context.Background(), `DELETE FROM skills WHERE id = ANY($1)`, ids); err != nil {
+			t.Error(err)
+		}
+	})
+	const insertSkills = `INSERT INTO profile_skills (user_id, skill_id, group_name, position)
+		SELECT $1, id, 'Core skills', $3 + ordinality::integer
+		FROM unnest($2::bigint[]) WITH ORDINALITY AS u(id, ordinality)`
+	if _, err := pool.Exec(ctx, insertSkills, user, ids[:profiles.MaxSkills-1], 0); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Rollback(context.Background())
+	var blocker int32
+	if err := lock.QueryRow(ctx, `SELECT pg_backend_pid() FROM profiles WHERE user_id = $1 FOR UPDATE`, user).Scan(&blocker); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() { result <- NewProfileRepository(pool).AddSkill(ctx, user, ids[profiles.MaxSkills]) }()
+	waitForTransactionLock(t, ctx, pool, blocker)
+	if _, err := lock.Exec(ctx, insertSkills, user, ids[profiles.MaxSkills-1:profiles.MaxSkills], profiles.MaxSkills-1); err != nil {
+		t.Fatal(err)
+	}
+	if err := lock.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; !errors.Is(err, profiles.ErrTooManySkills) {
+		t.Fatalf("add after another transaction filled the quota: got %v", err)
+	}
+}
+
+func TestProfileUploadsReturnKeyDisplacedAfterWaiting(t *testing.T) {
+	pool := testPool(t)
+	repo := NewProfileRepository(pool)
+	for _, tc := range []struct {
+		name string
+		set  func(context.Context, string, string) (string, error)
+	}{
+		{"photo", repo.SetPhoto},
+		{"resume", repo.SetResume},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			user := testUser(t, pool, tc.name)
+			if _, err := pool.Exec(ctx, `INSERT INTO profiles (user_id, slug, name, photo_key, resume_key)
+				VALUES ($1, $2, 'Upload test', 'original', 'original')`, user, "it-"+uuid.NewString()[:8]); err != nil {
+				t.Fatal(err)
+			}
+			blocking, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer blocking.Rollback(context.Background())
+			var blocker int32
+			if err := blocking.QueryRow(ctx, `UPDATE profiles SET photo_key = 'first', resume_key = 'first'
+				WHERE user_id = $1 RETURNING pg_backend_pid()`, user).Scan(&blocker); err != nil {
+				t.Fatal(err)
+			}
+			type updateResult struct {
+				key string
+				err error
+			}
+			result := make(chan updateResult, 1)
+			go func() {
+				key, err := tc.set(ctx, user, "second")
+				result <- updateResult{key, err}
+			}()
+			waitForTransactionLock(t, ctx, pool, blocker)
+			if err := blocking.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			got := <-result
+			if got.err != nil || got.key != "first" {
+				t.Fatalf("displaced key = %q, error = %v; want first", got.key, got.err)
+			}
+		})
+	}
+}
 
 func testProfile(slug string) *profiles.Profile {
 	p := &profiles.Profile{
@@ -112,8 +242,18 @@ func TestProfileLifecycle(t *testing.T) {
 	if err := ratesRepo.Replace(ctx, rates); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT expected_salary_inr::float8 FROM profiles WHERE user_id = $1`, user).Scan(&inr); err != nil || inr != 1200 {
+	var salaryVersion string
+	if err := pool.QueryRow(ctx, `SELECT expected_salary_inr::float8, xmin::text FROM profiles WHERE user_id = $1`, user).
+		Scan(&inr, &salaryVersion); err != nil || inr != 1200 {
 		t.Fatalf("after FX refresh expected_salary_inr = %v, %v", inr, err)
+	}
+	if err := ratesRepo.Replace(ctx, rates); err != nil {
+		t.Fatal(err)
+	}
+	var refreshedVersion string
+	if err := pool.QueryRow(ctx, `SELECT xmin::text FROM profiles WHERE user_id = $1`, user).
+		Scan(&refreshedVersion); err != nil || refreshedVersion != salaryVersion {
+		t.Fatalf("unchanged salary was rewritten: prior %q, got %q (error %v)", salaryVersion, refreshedVersion, err)
 	}
 	// One-click chips: add appends to the last group (no-op when present),
 	// remove drops it; no profile means ErrNoProfile.

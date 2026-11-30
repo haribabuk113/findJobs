@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:15.19
+    image: postgres:19.0
     container_name: jportal-postgres
     restart: unless-stopped
     environment:
@@ -10,7 +10,7 @@ services:
     ports:
       - "127.0.0.1:5433:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_19_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U dbuser"]
       interval: 10s
@@ -108,6 +108,6 @@ networks:
     external: true
 
 volumes:
-  postgres_data:
+  postgres_19_data:
   redis_data:
   uploads:

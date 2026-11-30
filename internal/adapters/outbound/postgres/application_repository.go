@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"findJobs/internal/domain/applications"
+	"findJobs/internal/domain/auth"
 	"findJobs/internal/ports"
 )
 
@@ -23,12 +24,23 @@ func NewApplicationRepository(pool *pgxpool.Pool) ports.ApplicationRepository {
 	return &ApplicationRepository{pool: pool}
 }
 
-// openJob locks nothing; it reads what applying needs. Open means not
-// closed and inside the 30-day window (free share-link jobs included).
+// lockApplicant serializes quota and wallet changes across apply paths and
+// prevents a writer from adding an application after account deletion.
+func lockApplicant(ctx context.Context, tx pgx.Tx, userID string) error {
+	var exists int
+	err := tx.QueryRow(ctx, `SELECT 1 FROM users WHERE id = $1 AND status <> 'deleted' FOR NO KEY UPDATE`, userID).Scan(&exists)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return auth.ErrUserNotFound
+	}
+	return err
+}
+
+// openJob holds the listing state stable until the application commits.
 func openJob(ctx context.Context, tx pgx.Tx, jobID string) (method string, recruiterID *string, skills []int64, err error) {
 	err = tx.QueryRow(ctx, `
 		SELECT application, recruiter_id::text, skill_ids FROM jobs
-		WHERE id = $1 AND status = 'active' AND posted_at >= NOW() - INTERVAL '30 days'`, jobID).
+		WHERE id = $1 AND status = 'active' AND posted_at >= NOW() - INTERVAL '30 days'
+		FOR SHARE`, jobID).
 		Scan(&method, &recruiterID, &skills)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = applications.ErrJobNotFound
@@ -44,6 +56,9 @@ func (r *ApplicationRepository) Apply(ctx context.Context, userID, jobID string,
 	}
 	defer tx.Rollback(ctx)
 
+	if err := lockApplicant(ctx, tx, userID); err != nil {
+		return nil, err
+	}
 	method, recruiterID, jobSkills, err := openJob(ctx, tx, jobID)
 	if err != nil {
 		return nil, err
@@ -175,6 +190,14 @@ func (r *ApplicationRepository) ApplyBulk(ctx context.Context, userID string, jo
 	}
 	defer tx.Rollback(ctx)
 
+	if !dryRun {
+		if err := lockApplicant(ctx, tx, userID); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `SELECT id FROM jobs WHERE id = ANY($1::text[]) ORDER BY id FOR SHARE`, jobIDs); err != nil {
+			return nil, err
+		}
+	}
 	// What each requested job allows, in request order; unknown ids aren't open.
 	rows, err := tx.Query(ctx, `
 		SELECT r.id, COALESCE(j.status = 'active' AND j.posted_at >= NOW() - INTERVAL '30 days', false),
@@ -251,14 +274,10 @@ func (r *ApplicationRepository) ApplyBulk(ctx context.Context, userID string, jo
 			}
 		}
 	}
-	batch := &pgx.Batch{}
-	for _, jobID := range res.External {
-		batch.Queue(`INSERT INTO applications (user_id, job_id, apply_type) VALUES ($1, $2, 'external')`, userID, jobID)
-	}
-	br := tx.SendBatch(ctx, batch)
-	defer br.Close()
-	for range batch.Len() {
-		if _, err := br.Exec(); err != nil {
+	if len(res.External) > 0 {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO applications (user_id, job_id, apply_type)
+			SELECT $1, job_id, 'external' FROM unnest($2::text[]) AS requested(job_id)`, userID, res.External); err != nil {
 			return nil, alreadyApplied(err)
 		}
 	}
@@ -292,6 +311,9 @@ func (r *ApplicationRepository) ApplyExternal(ctx context.Context, userID, jobID
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if err := lockApplicant(ctx, tx, userID); err != nil {
+		return nil, err
+	}
 	method, recruiterID, _, err := openJob(ctx, tx, jobID)
 	if err != nil {
 		return nil, err
@@ -407,11 +429,24 @@ func (r *ApplicationRepository) SetStage(ctx context.Context, applicationID, vie
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	var jobID, current string
+	// Company closure locks jobs before cancelling their applications. Take
+	// the same locks in the same order, then recheck the application.
+	var jobID string
 	err = tx.QueryRow(ctx, `
-		SELECT a.job_id, a.stage FROM applications a JOIN jobs j ON j.id = a.job_id
-		WHERE a.id = $1 AND a.apply_type = 'platform' AND a.status = 'open' AND `+canManage+` FOR UPDATE OF a`, applicationID, viewerID).
-		Scan(&jobID, &current)
+		SELECT j.id FROM applications a JOIN jobs j ON j.id = a.job_id
+		WHERE a.id = $1 AND a.apply_type = 'platform' AND a.status = 'open' AND `+canManage+`
+		FOR NO KEY UPDATE OF j`, applicationID, viewerID).Scan(&jobID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, applications.ErrApplicationGone
+	}
+	if err != nil {
+		return nil, err
+	}
+	var current string
+	err = tx.QueryRow(ctx, `
+		SELECT a.stage FROM applications a JOIN jobs j ON j.id = a.job_id
+		WHERE a.id = $1 AND a.apply_type = 'platform' AND a.status = 'open' AND `+canManage+`
+		FOR UPDATE OF a`, applicationID, viewerID).Scan(&current)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, applications.ErrApplicationGone
 	}
@@ -456,9 +491,9 @@ func (r *ApplicationRepository) SaveJob(ctx context.Context, userID, jobID strin
 	}
 	defer tx.Rollback(ctx)
 
-	// Serialize concurrent saves per user so the count check + insert is atomic.
-	// pg_advisory_xact_lock is held until this transaction ends.
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, userID); err != nil {
+	// Serialize the count check and insertion with other saves, applications
+	// that remove saved rows, and account deletion.
+	if err := lockApplicant(ctx, tx, userID); err != nil {
 		return err
 	}
 
