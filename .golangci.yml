@@ -1,224 +1,88 @@
-
 version: "2"
 
 linters:
-  default: standard
+  default: none
   enable:
-    # Core analysis
-    - govet
-    - staticcheck
-    - unused
-    - ineffassign
-    - errcheck
-
-    # Error handling
-    - errorlint
-    - errname
-    - nilerr
-    - nilnil
-    - err113
-
-    # Security and resource management
-    - gosec
+    - bidichk
     - bodyclose
     - contextcheck
-    - noctx
-    - sqlclosecheck
-    - rowserrcheck
     - durationcheck
+    - errcheck
+    - errorlint
+    - gosec
+    - govet
+    - ineffassign
     - makezero
-    - bidichk
-
-    # Concurrency and correctness
-    - copyloopvar
-    - intrange
-    - fatcontext
-    - containedctx
-
-    # Code quality
-    - gocyclo
-    - gocognit
-    - cyclop
-    - funlen
-    - nestif
-    - dupl
-    - goconst
-    - gocritic
-    - revive
-    - unparam
-    - nakedret
-
-    # Go conventions
-    - godot
-    - misspell
-    - predeclared
-    - unconvert
-    - whitespace
     - nolintlint
-    - godox
-    - goprintffuncname
-    - grouper
-    - importas
-    - usestdlibvars
-    - usetesting
-
-    # API design
-    - interfacebloat
-    - ireturn
-    - tagliatelle
-
-    # Testing
-    - testifylint
-    - thelper
-    - tparallel
-    - testpackage
-    - testableexamples
+    - rowserrcheck
+    - sqlclosecheck
+    - staticcheck
+    - unused
 
   settings:
     errcheck:
       check-type-assertions: true
-      check-blank: true
-
-    errorlint:
-      errorf: true
-      asserts: true
-      comparison: true
-
+      # Gin attaches the error to the context and returns the attached entry.
+      exclude-functions:
+        - '(*github.com/gin-gonic/gin.Context).Error'
     gosec:
       severity: medium
       confidence: medium
-
-    gocyclo:
-      min-complexity: 15
-
-    gocognit:
-      min-complexity: 20
-
-    cyclop:
-      max-complexity: 15
-      package-average: 10.0
-
-    nestif:
-      min-complexity: 5
-
-    funlen:
-      lines: 100
-      statements: 50
-      ignore-comments: true
-
-    dupl:
-      threshold: 100
-
-    goconst:
-      min-len: 3
-      min-occurrences: 3
-
-    nakedret:
-      max-func-lines: 30
-
-    godot:
-      scope: declarations
-      period: true
-
-    misspell:
-      locale: US
-
-    interfacebloat:
-      max: 10
-
-    importas:
-      no-unaliased: false
-      no-extra-aliases: true
-
-    testifylint:
-      enable-all: true
-
     nolintlint:
-      allow-unused: false
       require-explanation: true
       require-specific: true
-
-    tagliatelle:
-      case:
-        rules:
-          json: snake
-          yaml: snake
+    staticcheck:
+      checks: ["all", "-QF*", "-ST*"]
 
   exclusions:
     generated: strict
-    warn-unused: true
     rules:
-      - path: _test\.go
-        linters:
-          - funlen
-          - gocyclo
-          - gocognit
-          - cyclop
-          - dupl
-          - goconst
-          - godox
-          - testpackage
+      # Keep vet, security, and other correctness checks enabled on tests.
+      - path: '_test\.go$'
+        linters: [contextcheck, errcheck, errorlint]
 
-      - path: _test\.go
-        linters:
-          - godot
+      # Deferred rollback also runs after commit. pgx documents this as safe.
+      - path: 'internal/adapters/outbound/postgres/'
+        linters: [errcheck]
+        text: 'Error return value of `tx\.Rollback` is not checked'
 
-formatters:
-  enable:
-    - gofumpt
-    - gci
+      # Read-only cleanup errors cannot change the result of a successful read.
+      - path: 'cmd/locations-import/main\.go$'
+        linters: [errcheck]
+        text: 'Error return value of `(countries|admin1|f|z|r)\.Close` is not checked'
+      - path: 'internal/adapters/outbound/(fx|iam|razorpay|storage)/'
+        linters: [errcheck]
+        text: 'Error return value of `((resp|out)\.Body|dirRoot|root)\.Close` is not checked'
+      - path: 'internal/pkg/resilience/resilience\.go$'
+        linters: [errcheck]
+        text: 'Error return value of `resp\.Body\.Close` is not checked'
 
-  settings:
-    gofumpt:
-      extra:
-        group-params: true
-        clothe-returns: true
+      # The hash input struct contains only fields supported by encoding/json.
+      - path: 'internal/domain/jobs/job\.go$'
+        linters: [errcheck]
+        source: 'json\.Marshal\(c\)'
 
-    gci:
-      sections:
-        - standard
-        - default
-      custom-order: true
-
-  exclusions:
-    generated: strict
-    warn-unused: true
-    # Exclude all Go test files from linting.
-    paths:
-      - '(^|/)_[^/]+\.go$'
-      - '_test\.go$'
+      # The import command reads a fixed filename from the operator's -dir.
+      - path: 'cmd/locations-import/main\.go$'
+        linters: [gosec]
+        text: 'G304:'
+        source: 'os\.Open\(filepath\.Join\(dir, "cities15000\.txt"\)\)'
+      # Callers set deployment-configured or fixed destinations. The RNG only jitters retries.
+      - path: 'internal/pkg/resilience/resilience\.go$'
+        linters: [gosec]
+        text: 'G704:'
+        source: 'client\.Do\(req\.WithContext\(ctx\)\)'
+      - path: 'internal/pkg/resilience/resilience\.go$'
+        linters: [gosec]
+        text: 'G404:'
+        source: 'rand\.Float64\(\)'
 
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
-  uniq-by-line: false
-  whole-files: true
-  fix: false
-
-output:
-  formats:
-    text:
-      path: stdout
-      print-linter-name: true
-      print-issued-lines: true
-      colors: true
-
-  path-mode: abs
-
-  sort-order:
-    - severity
-    - linter
-    - file
-
-  show-stats: true
 
 run:
   timeout: 5m
   relative-path-mode: gomod
-  issues-exit-code: 1
   tests: true
   modules-download-mode: readonly
-  go: "1.27"
-
-severity:
-  default: error

@@ -56,6 +56,7 @@ func (f *fakeSessions) DeleteSession(_ context.Context, id string) (string, erro
 type fakeIAM struct {
 	ports.IAMClient
 	refreshErr error
+	verifyErr  error
 	refreshed  int
 	loggedOut  []string
 }
@@ -69,6 +70,9 @@ func (f *fakeIAM) Refresh(context.Context, string) (*auth.IAMTokens, error) {
 	return &auth.IAMTokens{AccessToken: "a2", RefreshToken: "r2", ExpiresAt: now.Add(15 * time.Minute), RefreshExpiresAt: now.Add(30 * 24 * time.Hour)}, nil
 }
 func (f *fakeIAM) Verify(context.Context, string) (*auth.IAMClaims, error) {
+	if f.verifyErr != nil {
+		return nil, f.verifyErr
+	}
 	return &auth.IAMClaims{EcosystemID: "e1", Status: "active"}, nil
 }
 func (f *fakeIAM) Logout(_ context.Context, token string) error {
@@ -158,6 +162,17 @@ func TestRotatedButSaveFailedLogsOutWithNewToken(t *testing.T) {
 	}
 	if len(sessions.deleted) != 1 || len(iam.loggedOut) != 1 || iam.loggedOut[0] != "r2" {
 		t.Fatalf("deleted %v, revoked %v (must revoke with the rotated token r2)", sessions.deleted, iam.loggedOut)
+	}
+}
+
+func TestRotatedButVerificationRefusedRevokesNewToken(t *testing.T) {
+	sessions, iam, s := setup(-time.Minute, time.Minute)
+	iam.verifyErr = auth.ErrUnauthorized
+	if _, err := s.Authenticate(context.Background(), "s1"); !auth.IsUnauthorized(err) {
+		t.Fatalf("want ErrUnauthorized, got %v", err)
+	}
+	if len(sessions.deleted) != 1 || len(iam.loggedOut) != 1 || iam.loggedOut[0] != "r2" {
+		t.Fatalf("want session deleted and new token revoked, got deleted %v, revoked %v", sessions.deleted, iam.loggedOut)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"math"
 	"time"
 
 	"findJobs/internal/pkg/config"
@@ -39,9 +40,16 @@ func New(cfg *config.Config) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("failed to parse postgres config: %w", err)
 	}
 
-	// Apply pool settings from config
-	poolConfig.MaxConns = int32(cfg.Database.MaxConns)
-	poolConfig.MinConns = int32(cfg.Database.MinConns)
+	maxConns := cfg.Database.MaxConns
+	if maxConns < 1 || maxConns > math.MaxInt32 {
+		return nil, fmt.Errorf("DB_MAX_CONNS must be 1 to %d, got %d", math.MaxInt32, maxConns)
+	}
+	minConns := cfg.Database.MinConns
+	if minConns < 0 || minConns > math.MaxInt32 || minConns > maxConns {
+		return nil, fmt.Errorf("DB_MIN_CONNS must be 0 to DB_MAX_CONNS (%d), got %d", maxConns, minConns)
+	}
+	poolConfig.MaxConns = int32(maxConns)
+	poolConfig.MinConns = int32(minConns)
 	poolConfig.MaxConnLifetime = cfg.Database.ConnMaxLifetime
 	// Server-side backstop: a slow query or a long lock wait can't hold a
 	// connection past this, even when no request context is cancelled.
@@ -82,7 +90,12 @@ func Migrate(ctx context.Context, db *pgxpool.Pool, fsys fs.FS) error {
 	connConfig := db.Config().ConnConfig
 	delete(connConfig.RuntimeParams, statementTimeoutParam)
 	sqlDB := stdlib.OpenDB(*connConfig)
-	defer sqlDB.Close()
+	defer func() {
+		if err := sqlDB.Close(); err != nil {
+			log := logger.Get()
+			log.Warn().Err(err).Msg("could not close migration database")
+		}
+	}()
 
 	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, fsys, goose.WithSessionLocker(locker))
 	if err != nil {

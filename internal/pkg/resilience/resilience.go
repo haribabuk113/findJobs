@@ -3,6 +3,7 @@ package resilience
 import (
 	"context"
 	"fmt"
+	"io"
 	"math/rand"
 	"net/http"
 	"sync"
@@ -82,16 +83,11 @@ func SetDefaultConfig(cfg ResilienceConfig) {
 	}
 }
 
-// WithCircuitBreaker returns a copy of the shared default circuit breaker that was
-// configured via SetDefaultConfig(). If SetDefaultConfig has not been called,
-// it returns a breaker with production-grade defaults (5 failures, 30s timeout,
-// 3 successes to close).
+// WithCircuitBreaker creates a breaker using the startup configuration.
 func WithCircuitBreaker() *CircuitBreaker {
 	if defaultCircuitBreaker != nil {
-		// Return a copy of the state but reuse the same thresholds so
-		// callers get a consistent breaker that reflects the current defaults.
-		cb := *defaultCircuitBreaker
-		return &cb
+		defaults := defaultCircuitBreaker
+		return NewCircuitBreaker(defaults.failureThreshold, defaults.recoveryTimeout, defaults.successThreshold)
 	}
 	return NewCircuitBreaker(5, 30*time.Second, 3)
 }
@@ -236,14 +232,17 @@ func Do(ctx context.Context, client *http.Client, req *http.Request, cb *Circuit
 	}
 
 	// Ensure context has a timeout; fall back to 30s if not set.
-	var cancel context.CancelFunc
-	if rcfg.Timeout > 0 {
-		ctx, cancel = context.WithTimeout(ctx, rcfg.Timeout)
-		defer cancel()
-	} else {
-		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
+	timeout := rcfg.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
 	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	keepContext := false
+	defer func() {
+		if !keepContext {
+			cancel()
+		}
+	}()
 
 	// Circuit breaker gate.
 	if cb != nil && !cb.Allow() {
@@ -261,7 +260,9 @@ func Do(ctx context.Context, client *http.Client, req *http.Request, cb *Circuit
 				if attempt < rcfg.MaxRetries {
 					duration := backoff(attempt, rcfg.BackoffBase, rcfg.BackoffMax, rcfg.JitterPercentage)
 					time.Sleep(duration)
-					cb.RecordFailure()
+					if cb != nil {
+						cb.RecordFailure()
+					}
 					lastErr = fmt.Errorf("request timeout (attempt %d/%d): %w", attempt+1, rcfg.MaxRetries+1, err)
 					continue
 				}
@@ -274,7 +275,9 @@ func Do(ctx context.Context, client *http.Client, req *http.Request, cb *Circuit
 			if attempt < rcfg.MaxRetries {
 				duration := backoff(attempt, rcfg.BackoffBase, rcfg.BackoffMax, rcfg.JitterPercentage)
 				time.Sleep(duration)
-				cb.RecordFailure()
+				if cb != nil {
+					cb.RecordFailure()
+				}
 				lastErr = fmt.Errorf("request error (attempt %d/%d): %w", attempt+1, rcfg.MaxRetries+1, err)
 				continue
 			}
@@ -287,7 +290,9 @@ func Do(ctx context.Context, client *http.Client, req *http.Request, cb *Circuit
 			if attempt < rcfg.MaxRetries {
 				duration := backoff(attempt, rcfg.BackoffBase, rcfg.BackoffMax, rcfg.JitterPercentage)
 				time.Sleep(duration)
-				cb.RecordFailure()
+				if cb != nil {
+					cb.RecordFailure()
+				}
 				lastErr = fmt.Errorf("retryable status %d (attempt %d/%d)", resp.StatusCode, attempt+1, rcfg.MaxRetries+1)
 				continue
 			}
@@ -295,13 +300,29 @@ func Do(ctx context.Context, client *http.Client, req *http.Request, cb *Circuit
 		}
 
 		// Success: record in circuit breaker and return the response.
-		cb.RecordSuccess()
+		if cb != nil {
+			cb.RecordSuccess()
+		}
+		resp.Body = &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+		keepContext = true
 		return resp, nil
 	}
 
 	// Exhausted all retries without success.
-	cb.RecordFailure()
+	if cb != nil {
+		cb.RecordFailure()
+	}
 	return nil, fmt.Errorf("request failed after %d attempts: %w", rcfg.MaxRetries+1, lastErr)
+}
+
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b *cancelOnClose) Close() error {
+	defer b.cancel()
+	return b.ReadCloser.Close()
 }
 
 // backoff calculates exponential backoff with optional jitter.

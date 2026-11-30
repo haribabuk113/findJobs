@@ -508,11 +508,14 @@ func replaceShowcase(ctx context.Context, tx pgx.Tx, companyID string, in *compa
 			companyID, i, b.Title, b.Details, b.Icon)
 	}
 	br := tx.SendBatch(ctx, batch)
-	defer br.Close()
 	for range batch.Len() {
 		if _, err := br.Exec(); err != nil {
+			_ = br.Close() // Close drains the batch and returns the error already reported by Exec.
 			return nil, err
 		}
+	}
+	if err := br.Close(); err != nil {
+		return nil, err
 	}
 	removed := make([]string, 0, len(owned))
 	for k := range owned {

@@ -42,7 +42,7 @@ func TestFailErrMapsEveryDomain(t *testing.T) {
 		{&domaincompanies.ForbiddenError{Message: "x"}, 403},
 		{&domainjobs.ForbiddenError{Message: "x"}, 403},
 		{&domainapplications.NotFoundError{Message: "x"}, 404},
-		{domainauth.ErrUserNotFound, 404},
+		{fmt.Errorf("private repository context: %w", domainauth.ErrUserNotFound), 404},
 		{domaincompanies.ErrNotFound, 404},
 		{&domainjobs.NotFoundError{Message: "x"}, 404},
 		{domainprofiles.ErrNotFound, 404},
@@ -61,6 +61,9 @@ func TestFailErrMapsEveryDomain(t *testing.T) {
 		if w.Code != tc.want {
 			t.Errorf("%T: got %d, want %d", tc.err, w.Code, tc.want)
 		}
+		if strings.Contains(w.Body.String(), "private repository context") {
+			t.Errorf("a wrapped domain error must hide its outer context: %s", w.Body)
+		}
 		if tc.want == 500 && (strings.Contains(w.Body.String(), "exploded") || len(ctx.Errors) != 1) {
 			t.Errorf("a 500 must hide its cause from the client and keep it for the log: %s", w.Body)
 		}
@@ -76,7 +79,7 @@ func TestFailErrKeepsData(t *testing.T) {
 		key  string
 	}{
 		{&domainjobs.PaymentRequiredError{Reason: "insufficient_balance", FeePaise: 2000}, 402, "fee_paise"},
-		{&domainapplications.PaymentRequiredError{Reason: "confirm_paid", FeePaise: 500}, 402, "reason"},
+		{fmt.Errorf("private repository context: %w", &domainapplications.PaymentRequiredError{Reason: "confirm_paid", FeePaise: 500}), 402, "reason"},
 		{&domainaccount.ConsentRequiredError{Documents: []domainaccount.Required{{}}}, 403, "required_documents"},
 		{fmt.Errorf("wrapped: %w", &domainaccount.SoleAdminError{Companies: []string{"Acme"}}), 409, "companies"},
 	} {
@@ -86,7 +89,7 @@ func TestFailErrKeepsData(t *testing.T) {
 		var body struct {
 			Data map[string]any `json:"data"`
 		}
-		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != tc.want || body.Data[tc.key] == nil {
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != tc.want || body.Data[tc.key] == nil || strings.Contains(w.Body.String(), "private repository context") {
 			t.Errorf("%T: %d %s", tc.err, w.Code, w.Body)
 		}
 	}

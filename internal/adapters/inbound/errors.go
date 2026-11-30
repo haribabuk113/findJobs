@@ -45,37 +45,84 @@ func failWith(ctx *gin.Context, status int, data any, err error) {
 	ctx.JSON(status, adapters.BuildErrorResponse(fmt.Sprintf("%d %s", status, http.StatusText(status)), data, err))
 }
 
-// failErr maps a domain error to its status.
+// failErr maps a domain error to its status and exposes only the matched domain error.
 func failErr(ctx *gin.Context, err error) {
-	var consent *domainaccount.ConsentRequiredError
-	var soleAdmin *domainaccount.SoleAdminError
-	var accountInvalid *domainaccount.ValidationError
-	switch {
-	case domainapplications.IsPaymentRequired(err), domainjobs.IsPaymentRequired(err):
-		// The error is also the data: reason, fee and balance for the modal.
-		failWith(ctx, http.StatusPaymentRequired, err, err)
-	case errors.As(err, &consent):
-		failWith(ctx, http.StatusForbidden, gin.H{"required_documents": consent.Documents}, err)
-	case errors.As(err, &soleAdmin):
-		failWith(ctx, http.StatusConflict, gin.H{"companies": soleAdmin.Companies}, err)
-	case errors.As(err, &accountInvalid), domainadmin.IsValidation(err), domainapplications.IsValidation(err), domainauth.IsValidation(err),
-		domaincompanies.IsValidation(err), domainjobs.IsValidation(err), domainpayments.IsValidation(err),
-		domainprofiles.IsValidation(err), domainreference.IsValidation(err), domainsettings.IsValidation(err):
-		fail(ctx, http.StatusBadRequest, err)
-	case domainauth.IsUnauthorized(err):
-		fail(ctx, http.StatusUnauthorized, err)
-	case domaincompanies.IsForbidden(err), domainjobs.IsForbidden(err):
-		fail(ctx, http.StatusForbidden, err)
-	case domainadmin.IsNotFound(err), domainapplications.IsNotFound(err), domainauth.IsNotFound(err), domaincompanies.IsNotFound(err),
-		domainjobs.IsNotFound(err), domainprofiles.IsNotFound(err), domainreference.IsNotFound(err):
-		fail(ctx, http.StatusNotFound, err)
-	case domainadmin.IsConflict(err), domainapplications.IsConflict(err), domaincompanies.IsConflict(err), domainjobs.IsConflict(err),
-		domainprofiles.IsConflict(err), domainreference.IsConflict(err):
-		fail(ctx, http.StatusConflict, err)
-	case domainpayments.IsUnavailable(err):
-		fail(ctx, http.StatusServiceUnavailable, err)
-	default:
-		ctx.Error(err)
-		fail(ctx, http.StatusInternalServerError, fmt.Errorf("internal error"))
+	if payment, ok := errors.AsType[*domainapplications.PaymentRequiredError](err); ok {
+		failWith(ctx, http.StatusPaymentRequired, payment, payment)
+		return
 	}
+	if payment, ok := errors.AsType[*domainjobs.PaymentRequiredError](err); ok {
+		failWith(ctx, http.StatusPaymentRequired, payment, payment)
+		return
+	}
+	if consent, ok := errors.AsType[*domainaccount.ConsentRequiredError](err); ok {
+		failWith(ctx, http.StatusForbidden, gin.H{"required_documents": consent.Documents}, consent)
+		return
+	}
+	if soleAdmin, ok := errors.AsType[*domainaccount.SoleAdminError](err); ok {
+		failWith(ctx, http.StatusConflict, gin.H{"companies": soleAdmin.Companies}, soleAdmin)
+		return
+	}
+	for _, group := range domainErrorResponses {
+		for _, match := range group.matchers {
+			if publicErr := match(err); publicErr != nil {
+				fail(ctx, group.status, publicErr)
+				return
+			}
+		}
+	}
+	ctx.Error(err)
+	fail(ctx, http.StatusInternalServerError, errors.New("internal error"))
+}
+
+var domainErrorResponses = []struct {
+	status   int
+	matchers []func(error) error
+}{
+	{http.StatusBadRequest, []func(error) error{
+		matchDomainError[*domainaccount.ValidationError],
+		matchDomainError[*domainadmin.ValidationError],
+		matchDomainError[*domainapplications.ValidationError],
+		matchDomainError[*domainauth.ValidationError],
+		matchDomainError[*domaincompanies.ValidationError],
+		matchDomainError[*domainjobs.ValidationError],
+		matchDomainError[*domainpayments.ValidationError],
+		matchDomainError[*domainprofiles.ValidationError],
+		matchDomainError[*domainreference.ValidationError],
+		matchDomainError[*domainsettings.ValidationError],
+	}},
+	{http.StatusUnauthorized, []func(error) error{
+		matchDomainError[*domainauth.UnauthorizedError],
+	}},
+	{http.StatusForbidden, []func(error) error{
+		matchDomainError[*domaincompanies.ForbiddenError],
+		matchDomainError[*domainjobs.ForbiddenError],
+	}},
+	{http.StatusNotFound, []func(error) error{
+		matchDomainError[*domainadmin.NotFoundError],
+		matchDomainError[*domainapplications.NotFoundError],
+		matchDomainError[*domainauth.NotFoundError],
+		matchDomainError[*domaincompanies.NotFoundError],
+		matchDomainError[*domainjobs.NotFoundError],
+		matchDomainError[*domainprofiles.NotFoundError],
+		matchDomainError[*domainreference.NotFoundError],
+	}},
+	{http.StatusConflict, []func(error) error{
+		matchDomainError[*domainadmin.ConflictError],
+		matchDomainError[*domainapplications.ConflictError],
+		matchDomainError[*domaincompanies.ConflictError],
+		matchDomainError[*domainjobs.ConflictError],
+		matchDomainError[*domainprofiles.ConflictError],
+		matchDomainError[*domainreference.ConflictError],
+	}},
+	{http.StatusServiceUnavailable, []func(error) error{
+		matchDomainError[*domainpayments.UnavailableError],
+	}},
+}
+
+func matchDomainError[T error](err error) error {
+	if matched, ok := errors.AsType[T](err); ok {
+		return matched
+	}
+	return nil
 }

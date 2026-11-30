@@ -92,8 +92,12 @@ func (c *SessionCache) Lookup(ctx context.Context, sessionID string) (*auth.Sess
 	}
 	ttl := min(time.Until(state.AccessExpiresAt), time.Until(state.ExpiresAt), maxCacheTTL)
 	if ttl > time.Second && !redisDown { // don't wait out a second timeout
-		value, _ := json.Marshal(cachedState{UserID: state.UserID, IAMUserID: state.IAMUserID,
+		value, err := json.Marshal(cachedState{UserID: state.UserID, IAMUserID: state.IAMUserID,
 			AccessExpiresAt: state.AccessExpiresAt, ExpiresAt: state.ExpiresAt, LastSeenAt: state.LastSeenAt})
+		if err != nil {
+			warn(err, "session cache encoding failed")
+			return state, nil
+		}
 		rctx, cancel := context.WithTimeout(ctx, opTimeout)
 		if err := c.rdb.SetNX(rctx, key, value, ttl).Err(); err != nil {
 			warn(err, "session cache write failed")
@@ -129,7 +133,7 @@ func (c *SessionCache) DeleteSession(ctx context.Context, sessionID string) (str
 	}
 	// Tombstone survives a transient Redis blip: retries cover the failure,
 	// and a missing cache entry is safe (the store has no session).
-	_ = c.writeTombstone(ctx, sessionID)
+	c.writeTombstone(ctx, sessionID)
 	return refreshToken, nil
 }
 
@@ -141,37 +145,29 @@ func (c *SessionCache) DeleteUserSessions(ctx context.Context, userID string) ([
 		return nil, err
 	}
 	for _, sess := range sessions {
-		_ = c.writeTombstone(ctx, sess.ID)
+		c.writeTombstone(ctx, sess.ID)
 	}
 	return sessions, nil
 }
 
-func (c *SessionCache) writeTombstone(ctx context.Context, sessionID string) error {
+func (c *SessionCache) writeTombstone(ctx context.Context, sessionID string) {
 	if uuid.Validate(sessionID) != nil {
-		return auth.ErrUnauthorized
+		warn(auth.ErrUnauthorized, "invalid session ID for cache tombstone")
+		return
 	}
-	// Retry transient failures up to 2 times with short backoffs.
 	var err error
-	for attempt := 0; attempt < 2; attempt++ {
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), opTimeout)
-		defer cancel() //goperfcheck:ignore
-		if err = c.rdb.Set(rctx, cacheKey(sessionID), tombstone, tombstoneTTL).Err(); err == nil {
-			return nil
+	for attempt := range 2 {
+		if attempt > 0 {
+			time.Sleep(10 * time.Millisecond)
 		}
-		// Sleep a bit before the next attempt.
-		if attempt == 0 {
-			select {
-			case <-time.After(10 * time.Millisecond):
-			}
-		} else if attempt == 1 {
-			select {
-			case <-time.After(30 * time.Millisecond):
-			}
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), opTimeout)
+		err = c.rdb.Set(rctx, cacheKey(sessionID), tombstone, tombstoneTTL).Err()
+		cancel()
+		if err == nil {
+			return
 		}
 	}
-	// After exhausted attempts, warn and return last error.
 	warn(err, "session tombstone write failed after retries")
-	return err
 }
 
 func (c *SessionCache) invalidate(ctx context.Context, sessionID string) {

@@ -2,6 +2,7 @@
 package profiles
 
 import (
+	"errors"
 	"fmt"
 	"net/mail"
 	"net/url"
@@ -926,6 +927,6 @@ var (
 	ErrSlugTaken = &ConflictError{Message: "that profile handle is taken"}
 )
 
-func IsValidation(err error) bool { _, ok := err.(*ValidationError); return ok }
-func IsNotFound(err error) bool   { _, ok := err.(*NotFoundError); return ok }
-func IsConflict(err error) bool   { _, ok := err.(*ConflictError); return ok }
+func IsValidation(err error) bool { _, ok := errors.AsType[*ValidationError](err); return ok }
+func IsNotFound(err error) bool   { _, ok := errors.AsType[*NotFoundError](err); return ok }
+func IsConflict(err error) bool   { _, ok := errors.AsType[*ConflictError](err); return ok }

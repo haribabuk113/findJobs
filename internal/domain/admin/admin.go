@@ -4,6 +4,7 @@
 package admin
 
 import (
+	"errors"
 	"time"
 )
 
@@ -109,12 +110,12 @@ type ConflictError struct{ Message string }
 func (e *ConflictError) Error() string { return e.Message }
 
 // IsNotFound reports whether err is a NotFoundError.
-func IsNotFound(err error) bool { _, ok := err.(*NotFoundError); return ok }
+func IsNotFound(err error) bool { _, ok := errors.AsType[*NotFoundError](err); return ok }
 
 // IsConflict reports whether err is a ConflictError.
-func IsConflict(err error) bool { _, ok := err.(*ConflictError); return ok }
+func IsConflict(err error) bool { _, ok := errors.AsType[*ConflictError](err); return ok }
 
-func IsValidation(err error) bool { _, ok := err.(*ValidationError); return ok }
+func IsValidation(err error) bool { _, ok := errors.AsType[*ValidationError](err); return ok }
 
 // CompanyAdmin is the full God Mode view of one company: details, branding,
 // wallet balance and tier, plus its members (manual §4.2).

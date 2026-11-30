@@ -3,6 +3,7 @@ package payments
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -107,7 +108,7 @@ func (s *service) HandleWebhook(ctx context.Context, body []byte, signature stri
 	// Neither case heals on a retry, so acknowledge the webhook and leave it
 	// to the logs; the daily Reconcile reports them again. An unknown order can be
 	// another app's on the same gateway account.
-	if err == payments.ErrUnknownOrder || err == payments.ErrAmountMismatch {
+	if errors.Is(err, payments.ErrUnknownOrder) || errors.Is(err, payments.ErrAmountMismatch) {
 		log := logger.Get()
 		log.Error().Err(err).Str("order_id", paid.OrderID).Str("payment_id", paid.PaymentID).
 			Int64("amount_paise", paid.AmountPaise).Str("currency", paid.Currency).Msg("payment webhook not applied")
@@ -156,11 +157,11 @@ func (s *service) reconcile(ctx context.Context, now time.Time) (payments.Reconc
 		r.Checked++
 		applied, err := s.repo.CompletePayment(ctx, paid)
 		switch {
-		case err == payments.ErrUnknownOrder:
+		case errors.Is(err, payments.ErrUnknownOrder):
 			r.Unknown++
 			log.Warn().Str("order_id", paid.OrderID).Str("payment_id", paid.PaymentID).
 				Int64("amount_paise", paid.AmountPaise).Msg("reconcile: captured payment for an order we don't have")
-		case err == payments.ErrAmountMismatch:
+		case errors.Is(err, payments.ErrAmountMismatch):
 			r.Mismatched++
 			log.Error().Str("order_id", paid.OrderID).Str("payment_id", paid.PaymentID).Int64("amount_paise", paid.AmountPaise).
 				Str("currency", paid.Currency).Msg("reconcile: captured amount doesn't match the order; nothing credited")

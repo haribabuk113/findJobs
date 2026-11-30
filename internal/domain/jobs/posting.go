@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -325,16 +326,16 @@ type ConflictError struct{ Message string }
 func (e *ConflictError) Error() string { return e.Message }
 
 // IsConflict checks if an error is a ConflictError
-func IsConflict(err error) bool { _, ok := err.(*ConflictError); return ok }
+func IsConflict(err error) bool { _, ok := errors.AsType[*ConflictError](err); return ok }
 
 // IsNotFound checks if an error is a NotFoundError
-func IsNotFound(err error) bool { _, ok := err.(*NotFoundError); return ok }
+func IsNotFound(err error) bool { _, ok := errors.AsType[*NotFoundError](err); return ok }
 
 // IsForbidden checks if an error is a ForbiddenError
-func IsForbidden(err error) bool { _, ok := err.(*ForbiddenError); return ok }
+func IsForbidden(err error) bool { _, ok := errors.AsType[*ForbiddenError](err); return ok }
 
 // IsPaymentRequired checks if an error is a PaymentRequiredError
-func IsPaymentRequired(err error) bool { _, ok := err.(*PaymentRequiredError); return ok }
+func IsPaymentRequired(err error) bool { _, ok := errors.AsType[*PaymentRequiredError](err); return ok }
 
 // ErrJobNotFound is the common not-found case.
 var ErrJobNotFound = &NotFoundError{Message: "job not found"}

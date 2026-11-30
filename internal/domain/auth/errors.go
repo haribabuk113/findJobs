@@ -1,6 +1,9 @@
 package auth
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // Domain errors for auth
 var (
@@ -23,7 +26,7 @@ func (e *UnauthorizedError) Error() string {
 
 // IsUnauthorized checks if an error is an UnauthorizedError
 func IsUnauthorized(err error) bool {
-	_, ok := err.(*UnauthorizedError)
+	_, ok := errors.AsType[*UnauthorizedError](err)
 	return ok
 }
 
@@ -60,19 +63,19 @@ func (e *InternalError) Error() string {
 
 // IsValidation checks if an error is a ValidationError
 func IsValidation(err error) bool {
-	_, ok := err.(*ValidationError)
+	_, ok := errors.AsType[*ValidationError](err)
 	return ok
 }
 
 // IsNotFound checks if an error is a NotFoundError
 func IsNotFound(err error) bool {
-	_, ok := err.(*NotFoundError)
+	_, ok := errors.AsType[*NotFoundError](err)
 	return ok
 }
 
 // IsInternal checks if an error is an InternalError
 func IsInternal(err error) bool {
-	_, ok := err.(*InternalError)
+	_, ok := errors.AsType[*InternalError](err)
 	return ok
 }
 

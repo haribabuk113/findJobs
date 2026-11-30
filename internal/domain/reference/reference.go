@@ -1,6 +1,7 @@
 package reference
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -160,10 +161,10 @@ type ConflictError struct{ Message string }
 func (e *ConflictError) Error() string { return e.Message }
 
 // IsValidation checks if an error is a ValidationError
-func IsValidation(err error) bool { _, ok := err.(*ValidationError); return ok }
+func IsValidation(err error) bool { _, ok := errors.AsType[*ValidationError](err); return ok }
 
 // IsNotFound checks if an error is a NotFoundError
-func IsNotFound(err error) bool { _, ok := err.(*NotFoundError); return ok }
+func IsNotFound(err error) bool { _, ok := errors.AsType[*NotFoundError](err); return ok }
 
 // IsConflict checks if an error is a ConflictError
-func IsConflict(err error) bool { _, ok := err.(*ConflictError); return ok }
+func IsConflict(err error) bool { _, ok := errors.AsType[*ConflictError](err); return ok }

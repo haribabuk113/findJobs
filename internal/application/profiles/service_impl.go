@@ -147,7 +147,7 @@ func (s *service) SetPhoto(ctx context.Context, userID, contentType string, data
 	}
 	old, err := s.repo.SetPhoto(ctx, userID, key)
 	if err != nil {
-		s.store.Delete(context.WithoutCancel(ctx), key) // not linked: don't leave an orphan
+		s.deletePhotoFile(context.WithoutCancel(ctx), key)
 		return nil, err
 	}
 	s.deletePhotoFile(ctx, old)
@@ -171,7 +171,7 @@ func (s *service) deletePhotoFile(ctx context.Context, key string) {
 	}
 	if err := s.store.Delete(ctx, key); err != nil {
 		l := logger.Get()
-		l.Warn().Err(err).Str("key", key).Msg("could not delete an old profile file")
+		l.Warn().Err(err).Str("key", key).Msg("could not delete an unlinked profile file")
 	}
 }
 
@@ -186,7 +186,7 @@ func (s *service) SetResume(ctx context.Context, userID, contentType string, dat
 	}
 	old, err := s.repo.SetResume(ctx, userID, key)
 	if err != nil {
-		s.store.Delete(context.WithoutCancel(ctx), key) // not linked: don't leave an orphan
+		s.deletePhotoFile(context.WithoutCancel(ctx), key)
 		return nil, err
 	}
 	s.deletePhotoFile(ctx, old)

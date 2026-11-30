@@ -84,7 +84,7 @@ func recoverPanic(ctx *gin.Context) {
 	if p == nil {
 		return
 	}
-	if p == http.ErrAbortHandler { // net/http's own "abort this response"
+	if p == http.ErrAbortHandler { //nolint:errorlint // net/http recognizes the exact panic sentinel.
 		panic(p)
 	}
 	if err, ok := p.(error); ok {

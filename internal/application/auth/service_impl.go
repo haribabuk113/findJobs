@@ -74,7 +74,10 @@ func (s *service) Authenticate(ctx context.Context, sessionID string) (*auth.Ses
 	}
 	now := time.Now()
 	if now.Sub(state.LastSeenAt) > s.idleTimeout {
-		s.Logout(ctx, sessionID) // best effort: also revokes at IAM
+		if err := s.Logout(ctx, sessionID); err != nil {
+			l := logger.Get()
+			l.Warn().Err(err).Msg("could not log out an idle session")
+		}
 		return nil, auth.ErrUnauthorized
 	}
 	if now.Before(state.AccessExpiresAt) {
@@ -160,16 +163,21 @@ func (s *service) refresh(ctx context.Context, sessionID string) (*auth.Session,
 			ExpiresAt:       tokens.RefreshExpiresAt,
 		}, nil
 	})
-	switch {
-	case auth.IsUnauthorized(err):
-		// Session gone or IAM refused it (expired, reused, suspended): drop ours too.
-		s.sessions.DeleteSession(ctx, sessionID)
-	case err != nil && rotated != nil:
-		// IAM rotated but saving failed: the stored refresh token is now used,
-		// and presenting it later would make IAM revoke as theft. End the
-		// session cleanly with the new token instead; the user signs in again.
-		s.sessions.DeleteSession(ctx, sessionID)
-		s.iam.Logout(ctx, rotated.RefreshToken)
+	if auth.IsUnauthorized(err) || err != nil && rotated != nil {
+		// The refresh deadline may already have elapsed. Give cleanup its own budget.
+		cleanupCtx, cancelCleanup := context.WithTimeout(context.WithoutCancel(ctx), tokenChangeTimeout)
+		defer cancelCleanup()
+
+		l := logger.Get()
+		if _, deleteErr := s.sessions.DeleteSession(cleanupCtx, sessionID); deleteErr != nil {
+			l.Warn().Err(deleteErr).Msg("could not delete session after refresh failed")
+		}
+		if rotated != nil {
+			// Revoke the new token even when verification failed or the session could not be saved.
+			if logoutErr := s.iam.Logout(cleanupCtx, rotated.RefreshToken); logoutErr != nil {
+				l.Warn().Err(logoutErr).Msg("could not revoke token after refresh failed")
+			}
+		}
 	}
 	return sess, err
 }

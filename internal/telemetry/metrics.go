@@ -30,7 +30,6 @@ type histogramSnapshot struct {
 // we need more metric types or it shows up under load.
 type Metrics struct {
 	mu       sync.Mutex
-	runtimeMu sync.RWMutex
 	requests map[[3]string]uint64  // method, route, status -> count
 	latency  map[string]*histogram // route -> request duration
 
@@ -109,6 +108,7 @@ func newMetrics(pool func() *pgxpool.Stat) *Metrics {
 		pool:           pool,
 	}
 }
+
 // collectRuntime samples the Go runtime and stores the result in m.runtime.
 // It is called under m.mu from snapshot() so callers hold the outer lock.
 func (m *Metrics) collectRuntime() {
@@ -171,22 +171,26 @@ func maxStackBytes() uint64 {
 	if n == 0 {
 		return 0
 	}
-	var maxSeg uint64
+	var maxSeg int
 	start := 0
 	for i := 0; i < n; i++ {
 		if buf[i] == '\n' && i+1 < n && buf[i+1] != '\t' && buf[i+1] != ' ' {
-			seg := uint64(i - start)
+			seg := i - start
 			if seg > maxSeg {
 				maxSeg = seg
 			}
 			start = i + 1
 		}
 	}
-	if seg := uint64(n - start); seg > maxSeg {
+	if seg := n - start; seg > maxSeg {
 		maxSeg = seg
 	}
-	return maxSeg
+	if maxSeg <= 0 {
+		return 0
+	}
+	return uint64(maxSeg)
 }
+
 // parseMemLimit returns the soft memory limit from GOMEMLIMIT (in bytes).
 func parseMemLimit() uint64 {
 	v := os.Getenv("GOMEMLIMIT")
@@ -202,7 +206,6 @@ func parseMemLimit() uint64 {
 	}
 	return limit
 }
-
 
 // NewMetrics returns the process-wide metrics collector and sets its pool
 // stat provider. The provider is called on each /metrics scrape to report

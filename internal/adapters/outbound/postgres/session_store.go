@@ -152,7 +152,9 @@ func (s *SessionStore) DeleteSession(ctx context.Context, sessionID string) (str
 	}
 	plain, err := s.keys.Open(kid, refresh, refreshAAD(sessionID))
 	if err != nil {
-		return "", nil // deleted locally; nothing usable to revoke at IAM
+		log := logger.Get()
+		log.Warn().Err(err).Msg("session deleted but its refresh token could not be decrypted for IAM revocation")
+		return "", nil // keep the durable deletion visible to the session cache
 	}
 	return string(plain), nil
 }

@@ -71,7 +71,7 @@ func writeRequestLog(log zerolog.Logger, ctx *gin.Context, id string, start time
 func recoverPanic(ctx *gin.Context) {
 	if p := recover(); p != nil {
 		// Gin's abort handler is not an error.
-		if p == http.ErrAbortHandler {
+		if p == http.ErrAbortHandler { //nolint:errorlint // net/http recognizes only the exact panic sentinel.
 			panic(p)
 		}
 		var err error

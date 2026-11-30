@@ -136,7 +136,10 @@ type claims struct {
 func (c *Client) Verify(ctx context.Context, accessToken string) (*auth.IAMClaims, error) {
 	var cl claims
 	_, err := jwt.ParseWithClaims(accessToken, &cl, func(t *jwt.Token) (any, error) {
-		kid, _ := t.Header["kid"].(string)
+		kid, ok := t.Header["kid"].(string)
+		if !ok || kid == "" {
+			return nil, auth.ErrUnauthorized
+		}
 		return c.key(ctx, kid)
 	},
 		jwt.WithValidMethods([]string{"EdDSA"}),
@@ -205,7 +208,7 @@ func (c *Client) fetchJWKS(ctx context.Context) (map[string]ed25519.PublicKey, e
 	}
 	keys := map[string]ed25519.PublicKey{}
 	for _, k := range jwks.Keys {
-		if k.Kty != "OKP" || k.Crv != "Ed25519" {
+		if k.Kty != "OKP" || k.Crv != "Ed25519" || k.Kid == "" {
 			continue
 		}
 		x, err := base64.RawURLEncoding.DecodeString(k.X)

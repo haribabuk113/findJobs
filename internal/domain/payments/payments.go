@@ -2,7 +2,10 @@
 // INR wallet, top-ups, non-refundable deposits). Money is int64 paise.
 package payments
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 // Top-up limits: ₹1 is the gateway's minimum; ₹5,00,000 is Razorpay's
 // default per-payment cap.
@@ -120,5 +123,5 @@ var (
 	ErrAmountMismatch = &ValidationError{Field: "amount", Message: "paid amount doesn't match the order"}
 )
 
-func IsValidation(err error) bool  { _, ok := err.(*ValidationError); return ok }
-func IsUnavailable(err error) bool { _, ok := err.(*UnavailableError); return ok }
+func IsValidation(err error) bool  { _, ok := errors.AsType[*ValidationError](err); return ok }
+func IsUnavailable(err error) bool { _, ok := errors.AsType[*UnavailableError](err); return ok }

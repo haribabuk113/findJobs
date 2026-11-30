@@ -3,6 +3,7 @@
 package applications
 
 import (
+	"errors"
 	"slices"
 	"time"
 )
@@ -75,7 +76,7 @@ type Applicant struct {
 	SubmittedAt     time.Time  `json:"submitted_at"`
 	StageUpdatedAt  *time.Time `json:"stage_updated_at"`
 	Dossier         Dossier    `json:"dossier"`
-	HasResume bool `json:"has_resume"`
+	HasResume       bool       `json:"has_resume"`
 }
 
 // ApplicantFilter narrows a job's applicant list.
@@ -186,7 +187,7 @@ var (
 	ErrQuotaChanged    = &ConflictError{Message: "nothing was applied; today's free applications changed meanwhile, so check again"}
 )
 
-func IsValidation(err error) bool      { _, ok := err.(*ValidationError); return ok }
-func IsNotFound(err error) bool        { _, ok := err.(*NotFoundError); return ok }
-func IsConflict(err error) bool        { _, ok := err.(*ConflictError); return ok }
-func IsPaymentRequired(err error) bool { _, ok := err.(*PaymentRequiredError); return ok }
+func IsValidation(err error) bool      { _, ok := errors.AsType[*ValidationError](err); return ok }
+func IsNotFound(err error) bool        { _, ok := errors.AsType[*NotFoundError](err); return ok }
+func IsConflict(err error) bool        { _, ok := errors.AsType[*ConflictError](err); return ok }
+func IsPaymentRequired(err error) bool { _, ok := errors.AsType[*PaymentRequiredError](err); return ok }

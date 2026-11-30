@@ -58,7 +58,10 @@ func Get() *redis.Client {
 // Close closes the Redis client and releases all resources.
 func Close() {
 	if client != nil {
-		_ = client.Close()
+		if err := client.Close(); err != nil {
+			log := logger.Get()
+			log.Warn().Err(err).Msg("could not close Redis client")
+		}
 		client = nil
 	}
 }

@@ -62,7 +62,9 @@ func (c *Client) Latest(ctx context.Context) (reference.Rates, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		io.Copy(io.Discard, resp.Body) // ensure connection can be reused
+		// Drain small error responses for connection reuse. The status is
+		// authoritative even if draining fails or the body exceeds the limit.
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
 		return nil, fmt.Errorf("fx provider returned %d", resp.StatusCode)
 	}
 	var body response

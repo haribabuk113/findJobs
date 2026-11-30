@@ -86,7 +86,7 @@ func (r *ApplicationRepository) Apply(ctx context.Context, userID, jobID string,
 		return nil, alreadyApplied(err)
 	}
 	switch err := takeFree(ctx, tx, userID, day, limit, 1); {
-	case err == errNoFreeLeft:
+	case errors.Is(err, errNoFreeLeft):
 		if err := payApplication(ctx, tx, userID, a.ID, applyFeePaise, confirmPaid); err != nil {
 			return nil, err
 		}
@@ -247,7 +247,8 @@ func (r *ApplicationRepository) ApplyBulk(ctx context.Context, userID string, jo
 		return res, nil
 	}
 	if err := res.Err(confirmPaidCount); err != nil {
-		if pe, ok := err.(*applications.PaymentRequiredError); ok {
+		var pe *applications.PaymentRequiredError
+		if errors.As(err, &pe) {
 			pe.BalancePaise = balance
 		}
 		return nil, err
@@ -283,7 +284,7 @@ func (r *ApplicationRepository) ApplyBulk(ctx context.Context, userID string, jo
 	}
 	if res.Free > 0 {
 		// Fails when another request used free applications since the plan was read.
-		if err := takeFree(ctx, tx, userID, day, limit, res.Free); err == errNoFreeLeft {
+		if err := takeFree(ctx, tx, userID, day, limit, res.Free); errors.Is(err, errNoFreeLeft) {
 			return nil, applications.ErrQuotaChanged
 		} else if err != nil {
 			return nil, err

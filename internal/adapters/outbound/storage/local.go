@@ -12,6 +12,8 @@ import (
 	"regexp"
 
 	"findJobs/internal/ports"
+
+	"github.com/google/uuid"
 )
 
 // keyPattern is the only key shape stored or served: generated ids, never
@@ -33,8 +35,16 @@ type Local struct {
 
 // NewLocal creates the local-disk adapter, creating root if needed.
 func NewLocal(root string) (ports.ObjectStore, error) {
+	if err := os.MkdirAll(root, 0o750); err != nil {
+		return nil, fmt.Errorf("storage dir: %w", err)
+	}
+	dirRoot, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, fmt.Errorf("open storage root: %w", err)
+	}
+	defer dirRoot.Close()
 	for _, dir := range []string{"img", "resume"} {
-		if err := os.MkdirAll(filepath.Join(root, dir), 0o750); err != nil {
+		if err := dirRoot.MkdirAll(dir, 0o750); err != nil {
 			return nil, fmt.Errorf("storage dir: %w", err)
 		}
 	}
@@ -48,16 +58,27 @@ func (l *Local) Put(ctx context.Context, key, _ string, data []byte) error {
 	if !keyPattern.MatchString(key) {
 		return fmt.Errorf("invalid storage key %q", key)
 	}
-	// Write to a temp file and rename, so readers never see half a file.
-	path := filepath.Join(l.root, key)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o640); err != nil {
+	root, err := os.OpenRoot(l.root)
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		// Best-effort cleanup of the orphaned temp file.
-		_ = os.Remove(tmp)
+	defer root.Close()
+
+	// Write to a unique temp file and rename, so readers never see half a file.
+	tmp := key + "." + uuid.NewString() + ".tmp"
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
 		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		closeErr := f.Close()
+		return errors.Join(err, closeErr, root.Remove(tmp))
+	}
+	if err := f.Close(); err != nil {
+		return errors.Join(err, root.Remove(tmp))
+	}
+	if err := root.Rename(tmp, key); err != nil {
+		return errors.Join(err, root.Remove(tmp))
 	}
 	return nil
 }
@@ -68,7 +89,15 @@ func (l *Local) Get(ctx context.Context, key string) ([]byte, string, error) {
 	if !keyPattern.MatchString(key) {
 		return nil, "", ErrNotFound
 	}
-	data, err := os.ReadFile(filepath.Join(l.root, key))
+	root, err := os.OpenRoot(l.root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, "", ErrNotFound
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	defer root.Close()
+	data, err := root.ReadFile(key)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, "", ErrNotFound
 	}
@@ -81,7 +110,15 @@ func (l *Local) Delete(ctx context.Context, key string) error {
 	if !keyPattern.MatchString(key) {
 		return nil
 	}
-	err := os.Remove(filepath.Join(l.root, key))
+	root, err := os.OpenRoot(l.root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	err = root.Remove(key)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

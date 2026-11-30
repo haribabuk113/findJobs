@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -240,6 +241,6 @@ func (e *ValidationError) Error() string {
 
 // IsValidation checks if an error is a ValidationError
 func IsValidation(err error) bool {
-	_, ok := err.(*ValidationError)
+	_, ok := errors.AsType[*ValidationError](err)
 	return ok
 }
