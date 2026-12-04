@@ -2,8 +2,6 @@ package reference
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -332,8 +330,7 @@ func (s *service) publish(ctx context.Context, kind string) error {
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256(content)
-	hash := hex.EncodeToString(sum[:])
+	hash := checksum(content)
 	now := time.Now().UTC()
 	_, err = s.assets.Save(ctx, &reference.Asset{
 		File:      fmt.Sprintf("%s-%s-%s.json", kind, now.Format("20060102T150405Z"), hash[:8]),

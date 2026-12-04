@@ -144,10 +144,19 @@ func InitRoutes(cfg *config.Config, db *pgxpool.Pool, rdb *goredis.Client, bg *b
 	inbound.RegisterSettingsRoutes(api, api.Group("/admin"), settingsHandler, authHandler.RequirePlatformAdmin())
 
 	// Reference data: taxonomies, locations, exchange rates, published JSON files
+	assets := postgres.NewAssetRepository(db)
 	referenceService := appreference.NewReferenceService(bg, postgres.NewTaxonomyRepository(db), postgres.NewLocationRepository(db),
-		postgres.NewRatesRepository(db), postgres.NewAssetRepository(db), fx.NewClient(cfg.FXEndpoint))
+		postgres.NewRatesRepository(db), assets, fx.NewClient(cfg.FXEndpoint))
 	inbound.RegisterReferenceRoutes(api.Group("/assets"), api.Group("/admin"), inbound.NewReferenceHandler(referenceService), authHandler.RequirePlatformAdmin())
 	bg.Go(func(ctx context.Context) { startReferenceData(ctx, referenceService) })
+	if s := cfg.ReferenceS3; s.Bucket != "" {
+		mirror := appreference.NewMirror(assets, storage.NewReferenceS3(storage.S3Config(s)))
+		schedules.Every("reference-s3-sync", cfg.ReferenceSync, func(ctx context.Context) error {
+			ctx, cancel := context.WithTimeout(ctx, time.Minute)
+			defer cancel()
+			return mirror.Publish(ctx)
+		})
+	}
 	// Daily FX refresh at the admin's fx_refresh_time (05:00 IST by default).
 	// Polled every 15 minutes, so a changed time applies without a restart, an
 	// empty rates table is filled at startup, and a failed refresh is retried.

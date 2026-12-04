@@ -30,6 +30,18 @@ curl -X POST http://localhost:8081/api/v1/jobs/search \
 
 Load [sample jobs](migrations/dev_seed/jobs.sql) on a disposable development database if you need results to explore. The [application context](docs/KNOWLEDGE.md) covers the GeoNames import, auth flow, storage, and other configuration.
 
+## Backend HTTP/3
+
+The API serves HTTP/1.1 over TCP by default. To also accept HTTP/3 over UDP on `SERVER_HOST:SERVER_PORT`, set both `SERVER_HTTP3_CERT_FILE` and `SERVER_HTTP3_KEY_FILE` to the paths of a PEM certificate chain and private key. The certificate must cover the hostname used by the HTTP/3 client. Mount the files read-only for a container deployment and restart the API after certificate renewal.
+
+Publish `SERVER_PORT/udp` on the private network when an upstream needs to connect to the API over HTTP/3. Keep TCP available for SvelteKit and health checks. For public browser traffic, the HTTPS edge handles HTTP/3 discovery and fallback. If the edge terminates QUIC and forwards HTTP/1.1, leave the backend HTTP/3 settings unset.
+
+From an authorized network, verify the backend listener with an HTTP/3-enabled curl and the hostname on the certificate. This example uses the default port.
+
+```bash
+curl --http3-only --write-out '\nHTTP version %{http_version}\n' https://api.internal.example.com:8081/healthz
+```
+
 ## Build and test
 
 ```bash

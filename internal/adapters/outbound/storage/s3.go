@@ -33,7 +33,15 @@ type S3 struct {
 
 // NewS3 creates the S3-compatible adapter and checks that the bucket is reachable.
 func NewS3(ctx context.Context, c S3Config) (ports.ObjectStore, error) {
-	client := s3.New(s3.Options{
+	client := newS3Client(c)
+	if _, err := client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(c.Bucket)}); err != nil {
+		return nil, fmt.Errorf("storage bucket %q: %w", c.Bucket, err)
+	}
+	return &S3{client: client, bucket: c.Bucket}, nil
+}
+
+func newS3Client(c S3Config) *s3.Client {
+	return s3.New(s3.Options{
 		BaseEndpoint: aws.String(c.Endpoint),
 		Region:       c.Region,
 		Credentials:  credentials.NewStaticCredentialsProvider(c.AccessKeyID, c.SecretAccessKey, ""),
@@ -44,10 +52,6 @@ func NewS3(ctx context.Context, c S3Config) (ports.ObjectStore, error) {
 		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
 		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
 	})
-	if _, err := client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(c.Bucket)}); err != nil {
-		return nil, fmt.Errorf("storage bucket %q: %w", c.Bucket, err)
-	}
-	return &S3{client: client, bucket: c.Bucket}, nil
 }
 
 func (s *S3) Put(ctx context.Context, key, contentType string, data []byte) error {

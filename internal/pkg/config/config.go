@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -30,8 +31,10 @@ type Config struct {
 	StorageDir string
 	// S3 is an S3-compatible bucket for uploads (Cloudflare R2 and the like);
 	// empty Bucket keeps the local disk.
-	S3       S3Config
-	Razorpay RazorpayConfig
+	S3            S3Config
+	ReferenceS3   S3Config
+	ReferenceSync time.Duration
+	Razorpay      RazorpayConfig
 	// JobPostFeePaise is the paid job-post fee (₹2 by default). It comes from
 	// here for now, not the admin settings; 0 publishes paid posts free.
 	JobPostFeePaise int64
@@ -74,6 +77,8 @@ type ServerConfig struct {
 	ReadTimeout     time.Duration
 	WriteTimeout    time.Duration
 	ShutdownTimeout time.Duration
+	HTTP3CertFile   string
+	HTTP3KeyFile    string
 	// TrustedProxies are the CIDRs/IPs (SvelteKit server, Cloudflare) whose
 	// X-Forwarded-For is believed. Empty: trust none, use the TCP peer.
 	TrustedProxies []string
@@ -147,6 +152,8 @@ func Load() (*Config, error) {
 			ReadTimeout:     l.duration("SERVER_READ_TIMEOUT", 15*time.Second),
 			WriteTimeout:    l.duration("SERVER_WRITE_TIMEOUT", 15*time.Second),
 			ShutdownTimeout: l.duration("SERVER_SHUTDOWN_TIMEOUT", 10*time.Second),
+			HTTP3CertFile:   os.Getenv("SERVER_HTTP3_CERT_FILE"),
+			HTTP3KeyFile:    os.Getenv("SERVER_HTTP3_KEY_FILE"),
 			TrustedProxies:  getEnvList("TRUSTED_PROXIES"),
 		},
 		Database: DatabaseConfig{
@@ -191,6 +198,14 @@ func Load() (*Config, error) {
 			AccessKeyID:     os.Getenv("S3_ACCESS_KEY_ID"),
 			SecretAccessKey: os.Getenv("S3_SECRET_ACCESS_KEY"),
 		},
+		ReferenceS3: S3Config{
+			Endpoint:        os.Getenv("REFERENCE_S3_ENDPOINT"),
+			Region:          l.str("REFERENCE_S3_REGION", "auto"),
+			Bucket:          os.Getenv("REFERENCE_S3_BUCKET"),
+			AccessKeyID:     os.Getenv("REFERENCE_S3_ACCESS_KEY_ID"),
+			SecretAccessKey: os.Getenv("REFERENCE_S3_SECRET_ACCESS_KEY"),
+		},
+		ReferenceSync: l.duration("REFERENCE_SYNC_INTERVAL", 5*time.Minute),
 		Razorpay: RazorpayConfig{
 			KeyID:         os.Getenv("RAZORPAY_KEY_ID"),
 			KeySecret:     os.Getenv("RAZORPAY_KEY_SECRET"),
@@ -213,6 +228,9 @@ func Load() (*Config, error) {
 			RetryTimeout:            l.duration("RESILIENCE_RETRY_TIMEOUT", 30*time.Second),
 		},
 	}
+	if !allSetOrNone(cfg.Server.HTTP3CertFile, cfg.Server.HTTP3KeyFile) {
+		l.errs = append(l.errs, errors.New("set SERVER_HTTP3_CERT_FILE and SERVER_HTTP3_KEY_FILE together, or neither"))
+	}
 	if err := errors.Join(append(append(l.errs, cfg.validatePool()...), cfg.validate()...)...); err != nil {
 		return nil, fmt.Errorf("invalid configuration: %w", err)
 	}
@@ -233,6 +251,24 @@ func (c *Config) validatePool() []error {
 	}
 	if s := c.S3; !allSetOrNone(s.Endpoint, s.Bucket, s.AccessKeyID, s.SecretAccessKey) {
 		errs = append(errs, errors.New("set S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY together, or none of them"))
+	}
+	if s := c.ReferenceS3; !allSetOrNone(s.Endpoint, s.Bucket, s.AccessKeyID, s.SecretAccessKey) {
+		errs = append(errs, errors.New(
+			"set REFERENCE_S3_ENDPOINT, REFERENCE_S3_BUCKET, REFERENCE_S3_ACCESS_KEY_ID and REFERENCE_S3_SECRET_ACCESS_KEY together, or none of them",
+		))
+	} else if s.Bucket != "" {
+		endpoint, err := url.Parse(s.Endpoint)
+		if err != nil || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" ||
+			endpoint.Fragment != "" || (endpoint.Scheme != "https" && (endpoint.Scheme != "http" || c.Environment == EnvProd)) {
+			errs = append(errs, errors.New("REFERENCE_S3_ENDPOINT must be an HTTP(S) URL and use HTTPS in prod"))
+		}
+		if s.Bucket == c.S3.Bucket &&
+			strings.EqualFold(strings.TrimRight(s.Endpoint, "/"), strings.TrimRight(c.S3.Endpoint, "/")) {
+			errs = append(errs, errors.New("REFERENCE_S3_BUCKET must be separate from the private upload bucket"))
+		}
+		if c.ReferenceSync <= 0 {
+			errs = append(errs, errors.New("REFERENCE_SYNC_INTERVAL must be positive"))
+		}
 	}
 	// The same bound as every admin-set fee (settings.MaxFeePaise).
 	if c.JobPostFeePaise < 0 || c.JobPostFeePaise > 10_000_000 {

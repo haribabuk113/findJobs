@@ -5,6 +5,37 @@ import (
 	"testing"
 )
 
+func TestHTTP3CertificateConfig(t *testing.T) {
+	t.Setenv("ENVIRONMENT", EnvDev)
+	for _, tc := range []struct {
+		name, cert, key string
+		wantError       bool
+	}{
+		{name: "disabled"},
+		{name: "enabled", cert: "cert.pem", key: "key.pem"},
+		{name: "certificate only", cert: "cert.pem", wantError: true},
+		{name: "key only", key: "key.pem", wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("SERVER_HTTP3_CERT_FILE", tc.cert)
+			t.Setenv("SERVER_HTTP3_KEY_FILE", tc.key)
+			cfg, err := Load()
+			if tc.wantError {
+				if err == nil || !strings.Contains(err.Error(), "SERVER_HTTP3_CERT_FILE and SERVER_HTTP3_KEY_FILE") {
+					t.Fatalf("Load() error = %v, want incomplete HTTP/3 TLS configuration", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Server.HTTP3CertFile != tc.cert || cfg.Server.HTTP3KeyFile != tc.key {
+				t.Fatalf("HTTP/3 TLS paths = %q, %q, want %q, %q", cfg.Server.HTTP3CertFile, cfg.Server.HTTP3KeyFile, tc.cert, tc.key)
+			}
+		})
+	}
+}
+
 func TestIAMEndpointHTTPSInProd(t *testing.T) {
 	for _, tc := range []struct {
 		name      string

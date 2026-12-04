@@ -80,6 +80,13 @@ services:
       - S3_BUCKET=${S3_BUCKET:-}
       - S3_ACCESS_KEY_ID=${S3_ACCESS_KEY_ID:-}
       - S3_SECRET_ACCESS_KEY=${S3_SECRET_ACCESS_KEY:-}
+      # Set the endpoint, bucket and credentials to enable reference mirroring.
+      - REFERENCE_S3_ENDPOINT=${REFERENCE_S3_ENDPOINT:-}
+      - REFERENCE_S3_REGION=${REFERENCE_S3_REGION:-auto}
+      - REFERENCE_S3_BUCKET=${REFERENCE_S3_BUCKET:-}
+      - REFERENCE_S3_ACCESS_KEY_ID=${REFERENCE_S3_ACCESS_KEY_ID:-}
+      - REFERENCE_S3_SECRET_ACCESS_KEY=${REFERENCE_S3_SECRET_ACCESS_KEY:-}
+      - REFERENCE_SYNC_INTERVAL=${REFERENCE_SYNC_INTERVAL:-5m}
       # Razorpay (test-mode keys in dev). All three or none; without them top-ups return 503.
       - RAZORPAY_KEY_ID=${RAZORPAY_KEY_ID:-}
       - RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET:-}
