@@ -105,6 +105,9 @@ func (h *AuthHandler) CreateSession(ctx *gin.Context) {
 func (h *AuthHandler) GetCurrentUser(ctx *gin.Context) {
 	h.withSession(ctx, "User retrieved successfully", func(sessionID string) (any, error) {
 		result, err := h.service.GetCurrentUser(ctx, sessionID)
+		if domainauth.IsNotFound(err) {
+			return nil, domainauth.ErrUnauthorized
+		}
 		if err == nil {
 			result.Authorization.PlatformAdmin = h.platformAdmins[result.User.IAMUserID]
 		}

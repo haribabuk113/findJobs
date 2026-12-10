@@ -430,44 +430,50 @@ func (r *ApplicationRepository) SetStage(ctx context.Context, applicationID, vie
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	// Company closure locks jobs before cancelling their applications. Take
-	// the same locks in the same order, then recheck the application.
+
+	// Company closure locks the job before cancelling applications. A shared
+	// job lock preserves that order and lets different applications advance
+	// concurrently now that the counter has its own rows.
 	var jobID string
 	err = tx.QueryRow(ctx, `
 		SELECT j.id FROM applications a JOIN jobs j ON j.id = a.job_id
 		WHERE a.id = $1 AND a.apply_type = 'platform' AND a.status = 'open' AND `+canManage+`
-		FOR NO KEY UPDATE OF j`, applicationID, viewerID).Scan(&jobID)
+		FOR SHARE OF j`, applicationID, viewerID).Scan(&jobID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, applications.ErrApplicationGone
 	}
 	if err != nil {
 		return nil, err
 	}
-	var current string
-	err = tx.QueryRow(ctx, `
-		SELECT a.stage FROM applications a JOIN jobs j ON j.id = a.job_id
-		WHERE a.id = $1 AND a.apply_type = 'platform' AND a.status = 'open' AND `+canManage+`
-		FOR UPDATE OF a`, applicationID, viewerID).Scan(&current)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, applications.ErrApplicationGone
-	}
-	if err != nil {
-		return nil, err
-	}
-	if current != stage {
-		if _, err := tx.Exec(ctx, `UPDATE applications SET stage = $2, stage_updated_at = NOW() WHERE id = $1`,
-			applicationID, stage); err != nil {
-			return nil, err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE jobs SET recruiter_actions = recruiter_actions + 1 WHERE id = $1`, jobID); err != nil {
-			return nil, err
-		}
-	}
-	rows, err := tx.Query(ctx, `SELECT `+applicantColumns+` FROM applications a WHERE a.id = $1`, applicationID)
+
+	// Take a fresh snapshot after acquiring the job lock. Company closure may
+	// have cancelled the application while this request waited for the job.
+	rows, err := tx.Query(ctx, `
+		WITH current_application AS MATERIALIZED (
+			SELECT a.* FROM applications a JOIN jobs j ON j.id = a.job_id
+			WHERE a.id = $1 AND j.id = $4 AND a.apply_type = 'platform' AND a.status = 'open' AND `+canManage+`
+			FOR NO KEY UPDATE OF a
+		), updated_application AS (
+			UPDATE applications a SET stage = $3, stage_updated_at = NOW()
+			FROM current_application c WHERE a.id = c.id AND c.stage <> $3
+			RETURNING a.*
+		), counted AS (
+			INSERT INTO job_analytics_shards (job_id, shard, recruiter_actions)
+			SELECT job_id, $5, 1 FROM updated_application
+			ON CONFLICT (job_id, shard) DO UPDATE SET recruiter_actions = job_analytics_shards.recruiter_actions + 1
+		)
+		SELECT `+applicantColumns+` FROM (
+			SELECT * FROM updated_application
+			UNION ALL
+			SELECT * FROM current_application WHERE stage = $3
+		) a`, applicationID, viewerID, stage, jobID, jobAnalyticsShard())
 	if err != nil {
 		return nil, err
 	}
 	a, err := pgx.CollectExactlyOneRow(rows, scanApplicant)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, applications.ErrApplicationGone
+	}
 	if err != nil {
 		return nil, err
 	}

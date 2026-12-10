@@ -45,8 +45,12 @@ func failWith(ctx *gin.Context, status int, data any, err error) {
 	ctx.JSON(status, adapters.BuildErrorResponse(fmt.Sprintf("%d %s", status, http.StatusText(status)), data, err))
 }
 
-// failErr maps a domain error to its status and exposes only the matched domain error.
+// failErr maps domain errors to their public responses.
 func failErr(ctx *gin.Context, err error) {
+	if domainauth.IsUnauthorized(err) {
+		fail(ctx, http.StatusUnauthorized, domainauth.ErrUnauthorized)
+		return
+	}
 	if payment, ok := errors.AsType[*domainapplications.PaymentRequiredError](err); ok {
 		failWith(ctx, http.StatusPaymentRequired, payment, payment)
 		return
@@ -90,9 +94,6 @@ var domainErrorResponses = []struct {
 		matchDomainError[*domainprofiles.ValidationError],
 		matchDomainError[*domainreference.ValidationError],
 		matchDomainError[*domainsettings.ValidationError],
-	}},
-	{http.StatusUnauthorized, []func(error) error{
-		matchDomainError[*domainauth.UnauthorizedError],
 	}},
 	{http.StatusForbidden, []func(error) error{
 		matchDomainError[*domaincompanies.ForbiddenError],

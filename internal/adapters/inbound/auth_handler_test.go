@@ -1,13 +1,66 @@
 package inbound
 
 import (
+	"context"
 	"crypto/tls"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	appauth "findJobs/internal/application/auth"
+	domainauth "findJobs/internal/domain/auth"
+
 	"github.com/gin-gonic/gin"
 )
+
+type currentUserAuthService struct {
+	appauth.AuthService
+	err error
+}
+
+func (s currentUserAuthService) GetCurrentUser(context.Context, string) (*domainauth.SessionResponse, error) {
+	return nil, s.err
+}
+
+func TestGetCurrentUserFailure(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantError  string
+	}{
+		{"missing user", domainauth.ErrUserNotFound, http.StatusUnauthorized, "invalid request: not authenticated"},
+		{"unauthorized with private detail", &domainauth.UnauthorizedError{Message: "private session detail"}, http.StatusUnauthorized, "invalid request: not authenticated"},
+		{"repository failure", errors.New("private repository detail"), http.StatusInternalServerError, "invalid request: internal error"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			router := gin.New()
+			RegisterAuthRoutes(router.Group("/auth"), NewAuthHandler(currentUserAuthService{err: tc.err}, false, nil, nil))
+			req := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
+			req.AddCookie(&http.Cookie{Name: sessionCookie, Value: "session-id"})
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+
+			var body struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != tc.wantStatus || body.Error != tc.wantError {
+				t.Fatalf("got status %d and body %s, want status %d and error %q", w.Code, w.Body, tc.wantStatus, tc.wantError)
+			}
+			cookies := w.Result().Cookies()
+			if tc.wantStatus == http.StatusUnauthorized {
+				if len(cookies) != 1 || cookies[0].Name != sessionCookie || cookies[0].Value != "" || cookies[0].MaxAge >= 0 {
+					t.Fatalf("expected the session cookie to be cleared, got %v", cookies)
+				}
+			} else if len(cookies) != 0 {
+				t.Fatalf("unexpected cookies on internal error: %v", cookies)
+			}
+		})
+	}
+}
 
 func TestAuthHandlerIsSecure(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -62,8 +115,8 @@ func TestAuthHandlerIsSecure(t *testing.T) {
 			want:           true,
 		},
 		{
-			name:         "trusted proxy plain IP match",
-			secureCookie: false,
+			name:           "trusted proxy plain IP match",
+			secureCookie:   false,
 			trustedProxies: []string{"192.168.1.10"},
 			remoteAddr:     "192.168.1.10",
 			xfp:            "https",

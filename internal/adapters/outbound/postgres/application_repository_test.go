@@ -109,15 +109,19 @@ func TestApplicationLifecycle(t *testing.T) {
 	if _, err := repo.SetStage(ctx, got.ID, stranger, applications.StageRejected); err != applications.ErrApplicationGone {
 		t.Fatalf("stranger stage: %v", err)
 	}
-	for range 2 {
-		if s, err := repo.SetStage(ctx, got.ID, owner, applications.StageShortlisted); err != nil || s.Stage != applications.StageShortlisted || s.StageUpdatedAt == nil {
-			t.Fatalf("shortlist: %+v %v", s, err)
-		}
+	var shortlists sync.WaitGroup
+	for range 12 {
+		shortlists.Go(func() {
+			s, err := repo.SetStage(ctx, got.ID, owner, applications.StageShortlisted)
+			if err != nil || s.Stage != applications.StageShortlisted || s.StageUpdatedAt == nil {
+				t.Errorf("shortlist: %+v %v", s, err)
+			}
+		})
 	}
-	var actions int
-	pool.QueryRow(ctx, `SELECT recruiter_actions FROM jobs WHERE id = $1`, easy.ID).Scan(&actions)
-	if actions != 1 {
-		t.Fatalf("recruiter actions: %d", actions)
+	shortlists.Wait()
+	if detail, err := jobsRepo.Detail(ctx, easy.ID, false, owner); err != nil ||
+		detail.Analytics == nil || detail.Analytics.RecruiterActions == nil || *detail.Analytics.RecruiterActions != 1 {
+		t.Fatalf("recruiter actions: %+v %v", detail, err)
 	}
 	if mine, _ := repo.Mine(ctx, candidate); mine[len(mine)-1].Stage != applications.StageShortlisted {
 		t.Fatalf("candidate sees the stage: %+v", mine)
@@ -236,4 +240,79 @@ func TestApplyBulkPaid(t *testing.T) {
 func isPaymentReason(err error, reason string) bool {
 	pe, ok := err.(*applications.PaymentRequiredError)
 	return ok && pe.Reason == reason
+}
+
+func TestStageChangeRechecksCancellationAfterJobLock(t *testing.T) {
+	pool := testPool(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	owner, candidate := testUser(t, pool, "stage race owner"), testUser(t, pool, "stage race candidate")
+	jobID := uuid.NewString()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO jobs (id, title, tier, application, share_hash, recruiter_id)
+		VALUES ($1, 'Stage race', 'Free', 'Easy apply', $2, $3)`, jobID, randomHex(), owner); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := pool.Exec(context.Background(), `DELETE FROM jobs WHERE id = $1`, jobID); err != nil {
+			t.Error(err)
+		}
+	})
+
+	var appID string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO applications (user_id, job_id) VALUES ($1, $2) RETURNING id`, candidate, jobID).Scan(&appID); err != nil {
+		t.Fatal(err)
+	}
+	closure, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closure.Rollback(context.Background())
+	if _, err := closure.Exec(ctx, `SELECT id FROM jobs WHERE id = $1 FOR UPDATE`, jobID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := closure.Exec(ctx, `UPDATE applications SET status = 'cancelled' WHERE id = $1`, appID); err != nil {
+		t.Fatal(err)
+	}
+
+	stageErr := make(chan error, 1)
+	go func() {
+		_, err := NewApplicationRepository(pool).SetStage(ctx, appID, owner, applications.StageShortlisted)
+		stageErr <- err
+	}()
+
+	// Wait for the stage request to reach the job lock before committing the
+	// cancellation. Its first statement sees the application as open.
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var waiting bool
+		if err := pool.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+				WHERE wait_event_type = 'Lock' AND $1 = ANY(pg_blocking_pids(pid)))`,
+			int32(closure.Conn().PgConn().PID())).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case err := <-stageErr:
+			t.Fatalf("stage change returned before cancellation committed: %v", err)
+		case <-ctx.Done():
+			t.Fatal("stage change did not wait for the job lock")
+		case <-ticker.C:
+		}
+	}
+	if err := closure.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-stageErr; err != applications.ErrApplicationGone {
+		t.Fatalf("stage change after cancellation: %v", err)
+	}
+	detail, err := (&RecruitingRepository{pool: pool}).Detail(ctx, jobID, false, owner)
+	if err != nil || detail.Analytics == nil || detail.Analytics.RecruiterActions == nil || *detail.Analytics.RecruiterActions != 0 {
+		t.Fatalf("cancelled application affected recruiter analytics: %+v %v", detail, err)
+	}
 }

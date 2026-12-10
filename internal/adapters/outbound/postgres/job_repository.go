@@ -160,7 +160,8 @@ func (r *JobRepository) Search(ctx context.Context, c *jobs.SearchCriteria, user
 
 	from := `FROM jobs j LEFT JOIN companies co ON co.id = j.company_id
 		WHERE ` + strings.Join(q.where, "\n\t\t\tAND ")
-	sql := `SELECT ` + jobCardColumns + `, COUNT(*) OVER ()
+	sql := `SELECT ` + jobCardColumns + `,
+		` + jobViewsSQL + `, ` + jobRecruiterActionsSQL + `, j.posted_at, COUNT(*) OVER ()
 		` + from + `
 		ORDER BY ` + order + `
 		LIMIT ` + q.arg(c.PageSize) + ` OFFSET ` + q.arg((c.Page-1)*c.PageSize)
@@ -189,7 +190,7 @@ func (r *JobRepository) Search(ctx context.Context, c *jobs.SearchCriteria, user
 	return result, err
 }
 
-// jobCardColumns is the job card shape shared by search and job details
+// jobCardColumns contains the shared job card fields before counters and posting date
 // (alias j = jobs, co = companies LEFT JOINed). Hidden salaries are nulled in
 // SQL, so the amounts never leave the database.
 const jobCardColumns = `j.id, j.title, j.company_id, co.slug, COALESCE(co.name, j.company_name_text),
@@ -201,8 +202,7 @@ const jobCardColumns = `j.id, j.title, j.company_id, co.slug, COALESCE(co.name, 
 	CASE WHEN j.hide_salary THEN NULL ELSE j.normalized_inr_amount::float8 END,
 	j.hide_salary, j.skill_ids,
 	ARRAY(SELECT s.name FROM unnest(j.skill_ids) WITH ORDINALITY AS u(id, ord) JOIN skills s ON s.id = u.id ORDER BY u.ord),
-	j.notice_periods, j.benefits, j.relocation, j.experience_years, j.interview_rounds, j.tier, j.application,
-	j.views, j.recruiter_actions, j.posted_at`
+	j.notice_periods, j.benefits, j.relocation, j.experience_years, j.interview_rounds, j.tier, j.application`
 
 func jobCardTargets(j *jobs.Job) []any {
 	return []any{&j.ID, &j.Title, &j.CompanyID, &j.CompanySlug, &j.CompanyName, &j.CompanySector, &j.CompanySize,

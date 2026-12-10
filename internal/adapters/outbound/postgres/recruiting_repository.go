@@ -332,7 +332,7 @@ func (r *RecruitingRepository) Mine(ctx context.Context, userID, state string) (
 	rows, err := r.pool.Query(ctx, `
 		SELECT * FROM (
 			SELECT j.id, j.title, j.tier, COALESCE(c.name, j.company_name_text), c.slug, `+jobState+` AS state,
-				j.share_hash, j.views, (SELECT COUNT(*) FROM applications a WHERE a.job_id = j.id), j.posted_at
+				j.share_hash, `+jobViewsSQL+`, (SELECT COUNT(*) FROM applications a WHERE a.job_id = j.id), j.posted_at
 			FROM jobs j LEFT JOIN companies c ON c.id = j.company_id
 			WHERE j.recruiter_id = $1 AND j.posted_at >= NOW() - INTERVAL '60 days') mine
 		WHERE $2 = '' OR state = $2 ORDER BY posted_at DESC, id`, userID, state)
@@ -361,16 +361,23 @@ func (r *RecruitingRepository) Detail(ctx context.Context, key string, byShareHa
 		&d.AppliedAt, &d.CanManage, &d.ShareHash, &listed,
 		&analytics.Applications, &analytics.HighFit, &analytics.OutboundClicks, &rawMin, &rawMax, &rawCurrency)
 	err := r.pool.QueryRow(ctx, `
-		SELECT `+jobCardColumns+`, `+jobState+`, j.description_md, j.interview_stages,
+		SELECT `+jobCardColumns+`, j.views + counters.views, j.recruiter_actions + counters.recruiter_actions, j.posted_at,
+			`+jobState+`, j.description_md, j.interview_stages,
 			CASE WHEN j.application = 'External' THEN j.external_url ELSE '' END,
 			u.id::text, u.name, co.slug, co.name, co.tagline, co.size, co.logo_key, co.website,
 			(SELECT a.submitted_at FROM applications a WHERE a.job_id = j.id AND a.user_id = NULLIF($2, '')::uuid),
 			viewer.can_manage,
 			j.share_hash, (j.tier = 'Premium' AND j.is_visible),
 			application_stats.total, application_stats.high_fit,
-			j.outbound_clicks, j.salary_min::float8, j.salary_max::float8, j.currency::text
+			j.outbound_clicks + counters.outbound_clicks, j.salary_min::float8, j.salary_max::float8, j.currency::text
 		FROM jobs j LEFT JOIN companies co ON co.id = j.company_id AND co.deleted_at IS NULL
 		LEFT JOIN users u ON u.id = j.recruiter_id
+		CROSS JOIN LATERAL (
+			SELECT COALESCE(SUM(s.views)::bigint, 0) AS views,
+				COALESCE(SUM(s.recruiter_actions)::bigint, 0) AS recruiter_actions,
+				COALESCE(SUM(s.outbound_clicks)::bigint, 0) AS outbound_clicks
+			FROM job_analytics_shards s WHERE s.job_id = j.id
+		) counters
 		CROSS JOIN LATERAL (
 			SELECT COALESCE(j.recruiter_id = NULLIF($2, '')::uuid OR EXISTS (
 				SELECT 1 FROM company_members m WHERE m.company_id = j.company_id
@@ -422,13 +429,21 @@ func (r *RecruitingRepository) Detail(ctx context.Context, key string, byShareHa
 }
 
 func (r *RecruitingRepository) RecordView(ctx context.Context, id string) error {
-	_, err := r.pool.Exec(ctx, `UPDATE jobs SET views = views + 1 WHERE id = $1`, id)
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO job_analytics_shards (job_id, shard, views)
+		SELECT id, $2, 1 FROM jobs WHERE id = $1 FOR KEY SHARE
+		ON CONFLICT (job_id, shard) DO UPDATE SET views = job_analytics_shards.views + 1`, id, jobAnalyticsShard())
 	return err
 }
 
 func (r *RecruitingRepository) RecordOutbound(ctx context.Context, id string) error {
-	tag, err := r.pool.Exec(ctx, `UPDATE jobs SET outbound_clicks = outbound_clicks + 1
-		WHERE id = $1 AND application = 'External' AND status = 'active'`, id)
+	// A shared lock keeps eligibility stable through the increment and allows
+	// concurrent clicks to update different shards for the same posting.
+	tag, err := r.pool.Exec(ctx, `
+		INSERT INTO job_analytics_shards (job_id, shard, outbound_clicks)
+		SELECT id, $2, 1 FROM jobs
+		WHERE id = $1 AND application = 'External' AND status = 'active' FOR SHARE
+		ON CONFLICT (job_id, shard) DO UPDATE SET outbound_clicks = job_analytics_shards.outbound_clicks + 1`, id, jobAnalyticsShard())
 	if err == nil && tag.RowsAffected() == 0 {
 		return jobs.ErrJobNotFound
 	}

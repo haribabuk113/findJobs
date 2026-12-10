@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -186,4 +187,61 @@ func TestTermChangesRepointJobs(t *testing.T) {
 		}
 	}
 	t.Fatalf("skill %d not found in the usage page", a)
+}
+
+func TestShardedJobAnalytics(t *testing.T) {
+	pool := testPool(t)
+	repo := &RecruitingRepository{pool: pool}
+	ctx := context.Background()
+	owner := testUser(t, pool, "analytics owner")
+	id, hash := uuid.NewString(), randomHex()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO jobs (id, title, tier, application, share_hash, recruiter_id, views, outbound_clicks)
+		VALUES ($1, 'Analytics posting', 'Premium', 'External', $2, $3, 10, 5)`, id, hash, owner); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := pool.Exec(ctx, `DELETE FROM jobs WHERE id = $1`, id); err != nil {
+			t.Error(err)
+		}
+	})
+
+	const requests = 64
+	var writes sync.WaitGroup
+	for range requests {
+		writes.Go(func() {
+			if err := repo.RecordView(ctx, id); err != nil {
+				t.Errorf("record view: %v", err)
+			}
+			if err := repo.RecordOutbound(ctx, id); err != nil {
+				t.Errorf("record outbound click: %v", err)
+			}
+		})
+	}
+	writes.Wait()
+
+	detail, err := repo.Detail(ctx, id, false, owner)
+	if err != nil || detail.Analytics == nil || detail.Analytics.Views != 10+requests || detail.Analytics.OutboundClicks != 5+requests {
+		t.Fatalf("job detail after counter updates: %+v, %v", detail, err)
+	}
+	shared, err := repo.Detail(ctx, hash, true, "")
+	if err != nil || shared.Analytics != nil || shared.Views != 10+requests {
+		t.Fatalf("shared job after counter updates: %+v, %v", shared, err)
+	}
+	posted, err := repo.Mine(ctx, owner, "")
+	if err != nil || len(posted) != 1 || posted[0].Views != 10+requests {
+		t.Fatalf("posted jobs after counter updates: %+v, %v", posted, err)
+	}
+	results, err := NewJobRepository(pool).Search(ctx, &jobs.SearchCriteria{
+		RecruiterID: owner, PostedWithin: jobs.PublicFreshnessDays, Page: 1, PageSize: 10, Sort: "newest",
+	}, "")
+	if err != nil || len(results.Jobs) != 1 || results.Jobs[0].Views != 10+requests {
+		t.Fatalf("search after counter updates: %+v, %v", results, err)
+	}
+	if err := repo.Close(ctx, id, owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.RecordOutbound(ctx, id); !jobs.IsNotFound(err) {
+		t.Fatalf("click on closed job: %v", err)
+	}
 }
