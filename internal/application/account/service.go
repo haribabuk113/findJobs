@@ -18,6 +18,8 @@ type AccountService interface {
 	// Decide records the user's acceptance or withdrawal of a document's
 	// current version and returns what is still required.
 	Decide(ctx context.Context, userID, docID, version, status string) ([]account.Required, error)
+	// Export returns a ZIP archive for the authenticated portal account.
+	Export(ctx context.Context, userID string) ([]byte, error)
 	// Gate returns *account.ConsentRequiredError while documents are pending.
 	Gate(ctx context.Context, userID string) error
 	// Delete deletes or anonymises the account, ends every session and

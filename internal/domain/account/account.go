@@ -4,9 +4,17 @@
 package account
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 )
+
+// ExportSnapshot pairs the account's JSON data with the keys for its current uploads.
+type ExportSnapshot struct {
+	Data      json.RawMessage
+	PhotoKey  string
+	ResumeKey string
+}
 
 // Document is a legal document at its current version (LEGAL_DOCUMENTS),
 // e.g. {"terms", "2026-11-02"}. Every listed document is mandatory.

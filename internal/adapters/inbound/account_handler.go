@@ -10,7 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// AccountHandler handles consents and account deletion.
+// AccountHandler handles consents, personal data export and account deletion.
 type AccountHandler struct {
 	service appaccount.AccountService
 }
@@ -26,6 +26,7 @@ func NewAccountHandler(service appaccount.AccountService) *AccountHandler {
 func RegisterAccountRoutes(api *gin.RouterGroup, h *AccountHandler, requireUser gin.HandlerFunc) {
 	api.GET("/consents/required", requireUser, h.Required)
 	api.POST("/consents", requireUser, h.Decide)
+	api.GET("/account/export", requireUser, h.Export)
 	api.DELETE("/account", requireUser, h.Delete)
 }
 
@@ -75,6 +76,30 @@ func (h *AccountHandler) Decide(ctx *gin.Context) {
 	}
 	list, err := h.service.Decide(ctx, ctx.GetString(userIDKey), in.DocID, in.Version, in.Status)
 	respond(ctx, http.StatusOK, "Consent recorded", list, err)
+}
+
+// Export downloads the authenticated user's personal data as a ZIP archive.
+//
+//	@Summary	Download your Referise personal data
+//	@Description	Returns personal-data.json and the account's current profile photo and résumé when present.
+//	@ID			exportPersonalData
+//	@Tags		account
+//	@Produce	application/zip
+//	@Security	sessionCookie
+//	@Success	200	{file}	file
+//	@Header		200	{string}	Content-Disposition	"attachment with ZIP filename"
+//	@Header		200	{string}	Cache-Control	"private, no-store"
+//	@Failure	401,404,500	{object}	adapters.Response
+//	@Router		/api/v1/account/export [get]
+func (h *AccountHandler) Export(ctx *gin.Context) {
+	ctx.Header("Cache-Control", "private, no-store")
+	data, err := h.service.Export(ctx.Request.Context(), ctx.GetString(userIDKey))
+	if err != nil {
+		failErr(ctx, err)
+		return
+	}
+	ctx.Header("Content-Disposition", `attachment; filename="referise-personal-data.zip"`)
+	ctx.Data(http.StatusOK, "application/zip", data)
 }
 
 // Delete handles DELETE /account: deletes or anonymises the account's data,

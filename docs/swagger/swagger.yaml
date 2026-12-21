@@ -1888,6 +1888,42 @@ paths:
       summary: Delete your Referise account
       tags:
       - account
+  /api/v1/account/export:
+    get:
+      description: Returns personal-data.json and the account's current profile photo
+        and résumé when present.
+      operationId: exportPersonalData
+      produces:
+      - application/zip
+      responses:
+        "200":
+          description: OK
+          headers:
+            Cache-Control:
+              description: private, no-store
+              type: string
+            Content-Disposition:
+              description: attachment with ZIP filename
+              type: string
+          schema:
+            type: file
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/adapters.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/adapters.Response'
+      security:
+      - sessionCookie: []
+      summary: Download your Referise personal data
+      tags:
+      - account
   /api/v1/admin/audit:
     get:
       operationId: listAdminAudit

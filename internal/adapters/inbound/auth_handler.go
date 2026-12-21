@@ -205,8 +205,8 @@ func (h *AuthHandler) RequireUser() gin.HandlerFunc {
 
 // RequireConsentedUser is RequireUser plus the consent gate: while the user
 // hasn't accepted the current legal documents it answers 403 with the list in
-// data.required_documents. The consent and account-deletion routes use plain
-// RequireUser, so a user can always accept, or leave.
+// data.required_documents. The consent, personal export and account-deletion
+// routes use plain RequireUser.
 func (h *AuthHandler) RequireConsentedUser(gate func(ctx context.Context, userID string) error) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		state := h.requireUser(ctx)
